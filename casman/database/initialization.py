@@ -222,6 +222,7 @@ def ensure_schema_migrations(db_dir: Optional[str] = None) -> None:
     
     Migrations applied:
     - Adds part_notes table if it doesn't exist (for notes feature)
+    - Adds the snap_boards.swp column (switch port) if it doesn't exist
     
     Parameters
     ----------
@@ -264,6 +265,10 @@ def ensure_schema_migrations(db_dir: Optional[str] = None) -> None:
                 conn.commit()
             
             conn.close()
+
+            # snap_boards.swp (switch port). Safe to repeat: it only adds
+            # the column and its index when they are missing.
+            init_snap_boards_table(db_dir)
         except sqlite3.Error as e:
             import logging
             logger = logging.getLogger(__name__)

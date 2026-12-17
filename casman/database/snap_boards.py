@@ -11,6 +11,8 @@ The snap_boards table schema:
     - mac_address: MAC address (unique)
     - ip_address: IP address (unique)
     - feng_id: F-engine ID (0-43, unique)
+    - swp: Network switch port the board is plugged into (the N in "swpN");
+      optional, unique when set
     - notes: Optional field notes
     - date_added: ISO timestamp when record was added
     - date_modified: ISO timestamp when record was last modified
@@ -64,6 +66,7 @@ def init_snap_boards_table(db_dir: Optional[str] = None) -> None:
                 mac_address TEXT UNIQUE NOT NULL,
                 ip_address TEXT UNIQUE NOT NULL,
                 feng_id INTEGER UNIQUE NOT NULL,
+                swp INTEGER,
                 notes TEXT,
                 date_added TEXT NOT NULL,
                 date_modified TEXT,
@@ -81,14 +84,28 @@ def init_snap_boards_table(db_dir: Optional[str] = None) -> None:
         
         if "feng_id" not in columns:
             cursor.execute("ALTER TABLE snap_boards ADD COLUMN feng_id INTEGER")
-        
+
+        # Switch port (added in 1.7): nullable, so existing rows are untouched
+        if "swp" not in columns:
+            cursor.execute("ALTER TABLE snap_boards ADD COLUMN swp INTEGER")
+        # One board per switch port. A partial index, because ALTER TABLE
+        # cannot add a UNIQUE column and unset values must be allowed to repeat.
+        cursor.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_snap_boards_swp "
+            "ON snap_boards(swp) WHERE swp IS NOT NULL"
+        )
+
         conn.commit()
 
 
 def load_snap_boards_from_csv(csv_path: Optional[str] = None) -> Dict[str, int]:
     """Load SNAP board configurations from CSV file into database.
 
-    CSV format: chassis, slot, sn, mac, ip, feng_id, notes
+    CSV format: chassis, slot, sn, mac, ip, feng_id, swp, notes
+
+    ``swp`` is the network switch port the board is plugged into, written as
+    a number ("12") or with its prefix ("swp12"). The column is optional and
+    may be left blank for boards whose port is not known yet.
 
     Parameters
     ----------
@@ -132,6 +149,7 @@ def load_snap_boards_from_csv(csv_path: Optional[str] = None) -> Dict[str, int]:
 
         # Collect all CSV data first
         csv_data = []
+        seen_swp: Dict[int, str] = {}
         with open(csv_path, "r") as f:
             reader = csv.DictReader(f)
 
@@ -151,9 +169,22 @@ def load_snap_boards_from_csv(csv_path: Optional[str] = None) -> Dict[str, int]:
                     mac = row["mac"].strip()
                     ip = row["ip"].strip()
                     feng_id = int(row["feng_id"])
-                    notes = row.get("notes", "").strip()
-                    
-                    csv_data.append((chassis, slot, sn, mac, ip, feng_id, notes))
+                    notes = (row.get("notes") or "").strip()
+
+                    swp_text = (row.get("swp") or "").strip().lower()
+                    if swp_text.startswith("swp"):
+                        swp_text = swp_text[3:].strip()
+                    swp = int(swp_text) if swp_text else None
+                    if swp is not None and swp < 1:
+                        raise ValueError(f"swp must be 1 or more, got {swp}")
+                    if swp is not None and swp in seen_swp:
+                        raise ValueError(
+                            f"swp{swp} is already used by {seen_swp[swp]}"
+                        )
+                    if swp is not None:
+                        seen_swp[swp] = f"{chassis}{slot}"
+
+                    csv_data.append((chassis, slot, sn, mac, ip, feng_id, swp, notes))
 
                 except (ValueError, KeyError) as e:
                     print(f"  Row {row_num}: Error - {e}")
@@ -166,12 +197,12 @@ def load_snap_boards_from_csv(csv_path: Optional[str] = None) -> Dict[str, int]:
         to_update = []
         to_insert = []
         
-        for chassis, slot, sn, mac, ip, feng_id, notes in csv_data:
+        for chassis, slot, sn, mac, ip, feng_id, swp, notes in csv_data:
             try:
                 # Check if record exists
                 cursor.execute(
                     """
-                    SELECT id, serial_number, mac_address, ip_address, feng_id
+                    SELECT id, serial_number, mac_address, ip_address, feng_id, swp
                     FROM snap_boards
                     WHERE chassis = ? AND slot = ?
                     """,
@@ -186,20 +217,21 @@ def load_snap_boards_from_csv(csv_path: Optional[str] = None) -> Dict[str, int]:
                         and existing[2] == mac
                         and existing[3] == ip
                         and existing[4] == feng_id
+                        and existing[5] == swp
                     ):
                         stats["skipped"] += 1
                         continue
 
-                    to_update.append((chassis, slot, sn, mac, ip, feng_id, notes))
+                    to_update.append((chassis, slot, sn, mac, ip, feng_id, swp, notes))
                 else:
-                    to_insert.append((chassis, slot, sn, mac, ip, feng_id, notes))
+                    to_insert.append((chassis, slot, sn, mac, ip, feng_id, swp, notes))
 
             except Exception as e:
                 print(f"  Error checking {chassis}{slot}: {e}")
                 stats["errors"] += 1
 
         # Second pass: delete all records that will be updated
-        for chassis, slot, sn, mac, ip, feng_id, notes in to_update:
+        for chassis, slot, sn, mac, ip, feng_id, swp, notes in to_update:
             try:
                 cursor.execute(
                     "DELETE FROM snap_boards WHERE chassis = ? AND slot = ?",
@@ -210,16 +242,16 @@ def load_snap_boards_from_csv(csv_path: Optional[str] = None) -> Dict[str, int]:
                 stats["errors"] += 1
 
         # Third pass: insert all updated records
-        for chassis, slot, sn, mac, ip, feng_id, notes in to_update:
+        for chassis, slot, sn, mac, ip, feng_id, swp, notes in to_update:
             try:
                 cursor.execute(
                     """
                     INSERT INTO snap_boards
                     (chassis, slot, serial_number, mac_address, ip_address,
-                     feng_id, notes, date_added, date_modified)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     feng_id, swp, notes, date_added, date_modified)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (chassis, slot, sn, mac, ip, feng_id, notes, timestamp, timestamp),
+                    (chassis, slot, sn, mac, ip, feng_id, swp, notes, timestamp, timestamp),
                 )
                 stats["updated"] += 1
             except sqlite3.IntegrityError as e:
@@ -227,16 +259,16 @@ def load_snap_boards_from_csv(csv_path: Optional[str] = None) -> Dict[str, int]:
                 stats["errors"] += 1
 
         # Fourth pass: insert new records
-        for chassis, slot, sn, mac, ip, feng_id, notes in to_insert:
+        for chassis, slot, sn, mac, ip, feng_id, swp, notes in to_insert:
             try:
                 cursor.execute(
                     """
                     INSERT INTO snap_boards
                     (chassis, slot, serial_number, mac_address, ip_address,
-                     feng_id, notes, date_added)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                     feng_id, swp, notes, date_added)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (chassis, slot, sn, mac, ip, feng_id, notes, timestamp),
+                    (chassis, slot, sn, mac, ip, feng_id, swp, notes, timestamp),
                 )
                 stats["loaded"] += 1
             except sqlite3.IntegrityError as e:
@@ -301,7 +333,8 @@ def get_all_snap_boards(
     Returns
     -------
     list
-        List of dicts with keys: chassis, slot, serial_number, mac_address, ip_address
+        List of dicts with keys: chassis, slot, serial_number, mac_address,
+        ip_address, feng_id, notes, swp (switch port number, or None)
     """
     if db_dir is not None:
         import os
@@ -311,9 +344,14 @@ def get_all_snap_boards(
 
     with sqlite3.connect(db_path) as conn:
         cursor = conn.cursor()
+        # A database from before the swp column (an older snapshot, say) is
+        # still readable: swp then comes back as None for every board.
+        cursor.execute("PRAGMA table_info(snap_boards)")
+        has_swp = any(row[1] == "swp" for row in cursor.fetchall())
         cursor.execute(
-            """
-            SELECT chassis, slot, serial_number, mac_address, ip_address, feng_id, notes
+            f"""
+            SELECT chassis, slot, serial_number, mac_address, ip_address, feng_id, notes,
+                   {"swp" if has_swp else "NULL"}
             FROM snap_boards
             ORDER BY chassis, slot
             """
@@ -331,6 +369,7 @@ def get_all_snap_boards(
                 "ip_address": row[4],
                 "feng_id": row[5],
                 "notes": row[6],
+                "swp": row[7],
             }
         )
 

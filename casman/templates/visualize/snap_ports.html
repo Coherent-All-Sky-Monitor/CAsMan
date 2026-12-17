@@ -17,39 +17,41 @@
       font-weight: bold;
       font-style: normal;
     }
-    @font-face {
-      font-family: 'National Park ExtraBold';
-      src: url('/visualize/static/fonts/NationalPark-ExtraBold.woff') format('woff');
-      font-weight: 900;
-      font-style: normal;
-    }
 
-    body.light-mode {
+    /* Same colours and building blocks as the Core Grid page. --pol1 / --pol2
+       tint a port by the polarization of the chain plugged into it. */
+    body {
+      --bg: #f0f0f5;
+      --surface: #ffffff;
+      --ink: #222222;
+      --muted: #85858f;
+      --line: #c9c9d1;
+      --head: #e4e4ea;
+      --frag: #b86e00;
+      --selected: #FF4500;
+      --pol1: #dbe9ff;
+      --pol2: #dcf2dd;
+
       font-family: 'National Park', sans-serif;
       margin: 0;
-      background-color: #f0f0f5;
-      color: #333;
+      background: var(--bg);
+      color: var(--ink);
+      transition: background-color 0.3s, color 0.3s;
     }
-
     body.dark-mode {
-      font-family: 'National Park', sans-serif;
-      margin: 0;
-      background-color: #333;
-      color: #f0f0f5;
+      --bg: #000000;
+      --surface: #151515;
+      --ink: #f0f0f5;
+      --muted: #8d8d96;
+      --line: #4a4a52;
+      --head: #26262b;
+      --frag: #d28e05;
+      --pol1: #12263f;
+      --pol2: #12301a;
     }
+    * { box-sizing: border-box; }
 
-    .container {
-      max-width: 100%;
-      margin: 0 auto;
-      padding: 20px 8px 0 8px;
-    }
-
-    /* When filtering to single chassis/slot, use narrower max-width */
-    .container.filtered {
-      max-width: 900px;
-    }
-
-    /* Fixed Toolbar */
+    /* ---- toolbar (same as the Chains and Core Grid pages) ---- */
     .fixed-toolbar {
       position: fixed;
       top: 0;
@@ -61,21 +63,11 @@
       align-items: center;
       padding: 15px 20px;
       border-bottom: 2px solid currentColor;
+      background: rgba(240, 240, 245, 0.95);
       backdrop-filter: blur(10px);
     }
-
-    body.light-mode .fixed-toolbar {
-      background: rgba(240, 240, 245, 0.95);
-    }
-
-    body.dark-mode .fixed-toolbar {
-      background: rgba(51, 51, 51, 0.95);
-    }
-
-    .toolbar-spacer {
-      height: 70px;
-    }
-
+    body.dark-mode .fixed-toolbar { background: rgba(0, 0, 0, 0.95); }
+    .toolbar-spacer { height: 70px; }
     .home-button {
       padding: 10px 15px;
       cursor: pointer;
@@ -88,519 +80,264 @@
       transition: all 0.2s;
       border-radius: 8px;
     }
-
-    .home-button:hover {
-      background: #333;
-      color: #f0f0f5;
-    }
-
-    body.dark-mode .home-button:hover {
-      background: #f0f0f5;
-      color: #333;
-    }
-
-    .dark-mode-toggle {
-      cursor: pointer;
-      font-size: 24px;
-      padding: 10px;
-    }
-
-    .sun {
-      display: none;
-    }
-
-    .moon {
-      display: inline;
-    }
-
-    body.dark-mode .sun {
-      display: inline;
-    }
-
-    body.dark-mode .moon {
-      display: none;
-    }
-
-    .dark-mode-toggle span {
-      transition: transform 0.3s ease;
-    }
-
-    .dark-mode-toggle:hover span {
-      transform: rotate(45deg);
-    }
+    .home-button:hover { background: #333; color: #f0f0f5; }
+    body.dark-mode .home-button:hover { background: #f0f0f5; color: #333; }
+    .dark-mode-toggle { cursor: pointer; font-size: 24px; padding: 10px; }
+    .sun { display: none; }
+    .moon { display: inline; }
+    body.dark-mode .sun { display: inline; }
+    body.dark-mode .moon { display: none; }
 
     h1 {
-      font-family: 'National Park ExtraBold', sans-serif;
       text-align: center;
-      margin: 20px 0;
-      font-size: 2.5em;
-      color: inherit;
-      font-weight: 900;
-    }
-
-    .filter-controls {
-      background: rgba(255, 255, 255, 0.95);
-      padding: 15px 20px;
-      border-radius: 8px;
-      margin-bottom: 20px;
-      border: 2px solid currentColor;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-    }
-
-    body.dark-mode .filter-controls {
-      background: rgba(34, 34, 34, 0.95);
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-    }
-
-    .filter-controls form {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 15px;
-      flex-wrap: wrap;
-    }
-
-    .filter-controls label {
       font-family: 'National Park Bold', sans-serif;
-      font-weight: bold;
+      font-size: 26px;
+      margin: 26px 0 12px;
     }
 
-    .filter-controls select {
-      padding: 8px 12px;
-      border: 2px solid currentColor;
-      border-radius: 4px;
-      background: transparent;
-      color: inherit;
-      font-family: 'National Park', sans-serif;
-      font-size: 14px;
-      cursor: pointer;
-    }
-
-    .filter-controls select:focus {
-      outline: none;
-      box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.1);
-    }
-
-    body.dark-mode .filter-controls select:focus {
-      box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.1);
-    }
-
-    .clear-filter {
-      padding: 8px 15px;
-      cursor: pointer;
-      border: 2px solid currentColor;
-      background: transparent;
-      color: inherit;
-      font-size: 14px;
-      font-family: 'National Park', sans-serif;
-      transition: all 0.2s;
-      border-radius: 4px;
-    }
-
-    .clear-filter:hover {
-      background: #333;
-      color: #f0f0f5;
-    }
-
-    body.dark-mode .clear-filter:hover {
-      background: #f0f0f5;
-      color: #333;
-    }
-
-    .chassis-container {
-      margin-bottom: 40px;
-    }
-
-    .chassis-header {
-      background: #9e9e9e;
-      color: white;
-      padding: 15px 25px;
-      border-radius: 10px 10px 0 0;
-      font-family: 'National Park Bold', sans-serif;
-      font-size: 1.8em;
-      text-align: center;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-    }
-
-    body.dark-mode .chassis-header {
-      background: #616161;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-    }
-
-    .slots-grid {
+    /* ---- filters ---- */
+    .filter-form {
       display: flex;
-      flex-wrap: nowrap;
       gap: 8px;
-      padding: 15px 10px;
-      background: rgba(255, 255, 255, 0.95);
-      border-radius: 0 0 10px 10px;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-      justify-content: center;
-      overflow-x: visible;
-    }
-
-    body.dark-mode .slots-grid {
-      background: rgba(34, 34, 34, 0.95);
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-    }
-
-    .slot-card {
-      border: 2px solid currentColor;
-      border-radius: 6px;
-      overflow: hidden;
-      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-      flex: 0 0 auto;
-      width: 140px;
-    }
-
-    .slot-card:hover {
-      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.15);
-      transform: translateY(-2px);
-    }
-
-    body.dark-mode .slot-card:hover {
-      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
-    }
-
-    .slot-header {
-      background: #bdbdbd;
-      color: white;
-      padding: 10px;
-      text-align: center;
-      font-family: 'National Park Bold', sans-serif;
-      font-size: 1.3em;
-    }
-
-    body.dark-mode .slot-header {
-      background: #757575;
-    }
-
-    .ports-grid {
-      display: flex;
-      flex-direction: column;
-      gap: 1px;
-      background: currentColor;
-      padding: 0;
-    }
-
-    /* Desktop: order ports vertically 3,2,1,0 then 7,6,5,4 then 11,10,9,8 */
-    .port-cell[data-port="3"] { order: 0; }
-    .port-cell[data-port="2"] { order: 1; }
-    .port-cell[data-port="1"] { order: 2; }
-    .port-cell[data-port="0"] { order: 3; }
-    .port-cell[data-port="7"] { order: 4; }
-    .port-cell[data-port="6"] { order: 5; }
-    .port-cell[data-port="5"] { order: 6; }
-    .port-cell[data-port="4"] { order: 7; }
-    .port-cell[data-port="11"] { order: 8; }
-    .port-cell[data-port="10"] { order: 9; }
-    .port-cell[data-port="9"] { order: 10; }
-    .port-cell[data-port="8"] { order: 11; }
-
-    .port-cell {
-      background: #ffffff;
-      padding: 3px 2px;
-      min-height: 48px;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
       align-items: center;
-      position: relative;
-      transition: all 0.2s;
-      cursor: pointer;
+      justify-content: center;
+      flex-wrap: wrap;
+      margin: 0 16px 12px;
+    }
+    .filter-form select {
+      padding: 7px 9px;
+      font: 14px 'National Park', sans-serif;
+      border: 1.5px solid var(--ink);
+      border-radius: 5px;
+      background: var(--surface);
+      color: var(--ink);
+    }
+    .filter-form .clear-link {
+      padding: 7px 16px;
+      font: bold 14px 'National Park', sans-serif;
+      border: 2px solid var(--ink);
+      border-radius: 6px;
+      color: var(--ink);
+      text-decoration: none;
+    }
+    .filter-form .clear-link:hover { background: var(--ink); color: var(--bg); }
+
+    /* ---- page layout: port map on the left, details on the right ---- */
+    .page {
+      display: grid;
+      grid-template-columns: max-content minmax(320px, 420px);
+      gap: 8px 24px;
+      justify-content: center;
+      align-items: start;
+      padding: 0 20px 20px;
     }
 
-    body.dark-mode .port-cell {
-      background: #222;
-    }
-
-    .port-cell:hover {
-      background: #f5f5f5;
-      transform: scale(1.02);
-      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-    }
-
-    body.dark-mode .port-cell:hover {
-      background: #444;
-      box-shadow: 0 2px 8px rgba(255,255,255,0.1);
-    }
-
-    .port-number {
-      font-weight: bold;
-      color: #666;
-      font-size: 0.78em;
-      margin-bottom: 2px;
-    }
-
-    body.dark-mode .port-number {
-      color: #bbb;
-    }
-
-    .antenna-info {
-      display: flex;
-      flex-direction: column;
-      gap: 1px;
-      width: 100%;
-      text-align: center;
-    }
-
-    .grid-info {
-      font-size: 0.82em;
-      font-weight: bold;
-      color: inherit;
-      margin-bottom: 2px;
-      font-family: 'National Park Bold', sans-serif;
-    }
-
-    .antenna-pol {
-      font-size: 0.7em;
-      padding: 2px 3px;
-      border-radius: 3px;
-      font-weight: normal;
-    }
-
-    .pol-p1 {
-      background: #e3f2fd;
-      color: #1976d2;
-      border: 1px solid #1976d2;
-    }
-
-    .pol-p2 {
-      background: #e8f5e9;
-      color: #388e3c;
-      border: 1px solid #388e3c;
-    }
-
-    .port-empty {
-      color: #ccc;
-      font-size: 0.8em;
-      font-style: italic;
-    }
-
-    .port-p1 {
-      background: #e3f2fd !important;
-    }
-
-    body.dark-mode .port-p1 {
-      background: #1565c0 !important;
-    }
-
-    .port-p2 {
-      background: #e8f5e9 !important;
-    }
-
-    body.dark-mode .port-p2 {
-      background: #2e7d32 !important;
-    }
-
+    /* ---- legend ---- */
     .legend {
       display: flex;
-      justify-content: center;
-      gap: 30px;
-      margin: 20px 0;
-      padding: 15px;
-      background: rgba(255, 255, 255, 0.95);
-      border: 2px solid currentColor;
-      border-radius: 8px;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
       flex-wrap: wrap;
+      gap: 6px 14px;
+      align-items: center;
+      font-size: 12px;
+      margin: 0;
+      grid-column: 1 / -1;
+      /* span both blocks without widening the columns */
+      width: 0;
+      min-width: 100%;
     }
-
-    body.dark-mode .legend {
-      background: rgba(34, 34, 34, 0.95);
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+    .legend .tint {
+      display: inline-block;
+      width: 16px;
+      height: 11px;
+      border: 1px solid var(--line);
+      margin-right: 5px;
+      vertical-align: middle;
     }
+    .legend .tint.p1 { background: var(--pol1); }
+    .legend .tint.p2 { background: var(--pol2); }
+    .legend .tint.fragment { border: 1.5px dashed var(--frag); }
+    .legend .tint.empty { background: var(--surface); }
 
-    .legend-item {
+    /* ---- the port map: chassis > boards > 12 ADC inputs ---- */
+    /* Each chassis sits in a rounded frame with the same outline as the
+       details panel, so the two blocks match. Cells inside stay square. */
+    .chassis {
+      margin-bottom: 12px;
+      border: 2px solid var(--ink);
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--surface);
+    }
+    .chassis-title {
+      font: bold 11px 'Courier New', monospace;
+      background: var(--head);
+      border-bottom: 1px solid var(--line);
+      padding: 0 10px;
+      height: 21px;
+      line-height: 21px;
+    }
+    .boards { display: flex; flex-wrap: wrap; gap: 3px; padding: 4px; }
+    .board { border: 1px solid var(--line); background: var(--surface); width: 84px; }
+    .board-title {
+      font: bold 10px 'Courier New', monospace;
+      background: var(--head);
+      text-align: center;
+      height: 19px;
+      line-height: 19px;
+    }
+    .port {
       display: flex;
       align-items: center;
-      gap: 10px;
-      font-family: 'National Park', sans-serif;
-    }
-
-    .legend-box {
-      width: 30px;
-      height: 30px;
-      border-radius: 4px;
-      border: 2px solid currentColor;
-    }
-
-    .legend-p1 {
-      background: #e3f2fd;
-    }
-
-    body.dark-mode .legend-p1 {
-      background: #1565c0;
-    }
-
-    .legend-p2 {
-      background: #e8f5e9;
-    }
-
-    body.dark-mode .legend-p2 {
-      background: #2e7d32;
-    }
-
-    .legend-empty {
-      background: white;
-    }
-
-    body.dark-mode .legend-empty {
-      background: #222;
-    }
-
-    /* Modal styles */
-    .modal {
-      display: none;
-      position: fixed;
-      z-index: 2000;
-      left: 0;
-      top: 0;
-      width: 100%;
-      height: 100%;
-      background-color: rgba(0,0,0,0.6);
-      backdrop-filter: blur(4px);
-    }
-
-    .modal-content {
-      position: relative;
-      margin: 10% auto;
-      padding: 30px;
-      width: 90%;
-      max-width: 500px;
-      border-radius: 12px;
-      font-family: 'National Park', sans-serif;
-    }
-
-    body.light-mode .modal-content {
-      background-color: #fff;
-      color: #333;
-      border: 2px solid #333;
-    }
-
-    body.dark-mode .modal-content {
-      background-color: #333;
-      color: #f0f0f5;
-      border: 2px solid #f0f0f5;
-    }
-
-    .modal-header {
-      font-size: 1.5em;
-      font-weight: bold;
-      margin-bottom: 20px;
-      font-family: 'National Park Bold', sans-serif;
-    }
-
-    .modal-body {
-      font-size: 1.1em;
-      line-height: 1.8;
-    }
-
-    .modal-row {
-      display: flex;
-      margin-bottom: 12px;
-      border-bottom: 1px solid currentColor;
-      padding-bottom: 8px;
-    }
-
-    .modal-label {
-      font-weight: bold;
-      min-width: 120px;
-      font-family: 'National Park Bold', sans-serif;
-    }
-
-    .modal-value {
-      flex: 1;
-      font-family: 'National Park', monospace;
-    }
-
-    .close-btn {
-      position: absolute;
-      top: 15px;
-      right: 20px;
-      font-size: 28px;
-      font-weight: bold;
-      cursor: pointer;
+      gap: 5px;
+      height: 19px;
+      padding: 0 4px;
+      font: 11px 'Courier New', monospace;
+      white-space: nowrap;
+      overflow: hidden;
+      border-top: 1px solid var(--line);
       color: inherit;
-      border: none;
-      background: none;
-      padding: 0;
-      line-height: 1;
+      text-decoration: none;
     }
+    .port.group-start { border-top: 2px solid var(--muted); }  /* next group of four inputs */
+    .port .adc { color: var(--muted); font-size: 10px; width: 13px; text-align: right; flex: none; }
+    .port .who { overflow: hidden; text-overflow: ellipsis; }
+    .port .none { color: var(--muted); }
+    .port.p1 { background: var(--pol1); }
+    .port.p2 { background: var(--pol2); }
+    /* Plugged in, but its chain does not start at an antenna */
+    .port.fragment { outline: 1.5px dashed var(--frag); outline-offset: -2px; color: var(--frag); }
+    .port:hover { filter: brightness(0.93); }
+    body.dark-mode .port:hover { filter: brightness(1.35); }
+    .port.selected { outline: 2.5px solid var(--selected); outline-offset: -2px; }
 
-    .close-btn:hover {
-      opacity: 0.7;
+    /* ---- detail panel (same as the Core Grid page) ---- */
+    .detail {
+      background: var(--surface);
+      border: 2px solid var(--ink);
+      border-radius: 12px;
+      padding: 16px 18px;
+      position: sticky;
+      top: 82px;
+      max-height: calc(100vh - 94px);
+      overflow-y: auto;
     }
-
-    @media (max-width: 768px) {
-      .slots-grid {
-        flex-wrap: wrap;
-        overflow-x: visible;
-      }
-
-      .slot-card {
-        width: 100%;
-        max-width: none;
-      }
-
-      .ports-grid {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        grid-template-rows: repeat(3, 1fr);
-        gap: 1px;
-      }
-
-      /* Mobile: reset order to natural 0-11 for grid layout */
-      .port-cell {
-        order: initial !important;
-        padding: 8px 4px;
-        min-height: 60px;
-      }
-      
-      h1 {
-        font-size: 2em;
-      }
-      
-      .chassis-header {
-        font-size: 1.5em;
-      }
-
-      .filter-controls form {
-        flex-direction: column;
-        align-items: stretch;
-      }
-
-      .filter-controls select,
-      .clear-filter {
-        width: 100%;
-      }
-
-      .legend {
-        gap: 15px;
-        padding: 10px;
-      }
-
-      .legend-item {
-        font-size: 0.9em;
-      }
-    }
-    
-    .version-footer {
-      text-align: center;
-      margin-top: 60px;
-      padding: 20px;
+    .detail .grab, .detail .close { display: none; }
+    .detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+    .detail-code { font-family: 'National Park Bold', sans-serif; font-size: 24px; letter-spacing: 0.03em; }
+    .detail-sub { font-size: 14px; margin-top: 2px; }
+    .detail-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+    .detail .button {
+      border: 1.5px solid var(--ink);
+      border-radius: 6px;
+      padding: 6px 10px;
       font-size: 12px;
-      opacity: 0.5;
+      white-space: nowrap;
+      color: var(--ink);
+      text-decoration: none;
+    }
+    .detail .button:hover { background: var(--ink); color: var(--bg); }
+    .detail .hint { color: var(--muted); font-style: italic; text-align: center; margin: 10px 0; }
+    .detail h2 { font: bold 13px 'National Park', sans-serif; color: var(--muted); margin: 16px 0 4px; }
+
+    table.facts { border-collapse: collapse; width: 100%; margin-top: 10px; }
+    table.facts th {
+      font: bold 12px 'National Park', sans-serif;
+      color: var(--muted);
+      text-align: left;
+      padding: 3px 12px 3px 0;
+      white-space: nowrap;
+      width: 1%;
+    }
+    table.facts td { font: 13px 'Courier New', monospace; padding: 3px 0; }
+    table.facts td .unset { color: var(--muted); font-style: italic; font-family: 'National Park', sans-serif; }
+
+    table.chain { border-collapse: separate; border-spacing: 0 6px; width: 100%; }
+    table.chain th {
+      font: bold 12px 'National Park', sans-serif;
+      text-align: left;
+      padding: 0 10px 0 0;
+      white-space: nowrap;
+      vertical-align: middle;
+      color: var(--muted);
+      width: 1%;
+    }
+    table.chain td { vertical-align: middle; }
+    .slot {
+      border: 2px solid var(--ink);
+      border-radius: 10px;
+      padding: 5px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .slot .part {
+      font-family: 'National Park Bold', sans-serif;
+      font-size: 14px;
+      letter-spacing: 0.03em;
+      color: inherit;
+      text-decoration: none;
+    }
+    .slot .part:hover { text-decoration: underline; }
+    .slot .time { font: 10.5px 'Courier New', monospace; color: var(--muted); }
+
+    .version-footer { text-align: center; margin-top: 30px; padding: 20px; font-size: 12px; opacity: 0.5; }
+
+    /* ---- tablet and phone: details become a sheet over the map ---- */
+    @media (max-width: 1099px) {
+      .page { grid-template-columns: minmax(0, max-content); padding: 0 8px 20px; }
+      .detail.is-empty { position: static; max-height: none; border-width: 1.5px; padding: 8px 12px; }
+      .detail.has-selection {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        top: auto;
+        max-height: 62vh;
+        border: 0;
+        border-top: 2px solid var(--ink);
+        border-radius: 16px 16px 0 0;
+        padding: 8px 12px 12px;
+        box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.3);
+        z-index: 20;
+      }
+      .detail.has-selection .grab { display: block; width: 42px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 6px; }
+      .detail.has-selection .close { display: inline-block; }
+    }
+
+    /* ---- phone ---- */
+    @media (max-width: 699px) {
+      .fixed-toolbar { padding: 7px 8px; }
+      .toolbar-spacer { height: 46px; }
+      .home-button { padding: 5px 8px; font-size: 12px; border-width: 1.5px; white-space: nowrap; margin-left: 0 !important; }
+      .dark-mode-toggle { padding: 2px 4px; display: flex; }
+      h1 { font-size: 17px; margin: 7px 0 6px; }
+      .filter-form { gap: 5px; margin: 0 8px 6px; }
+      .filter-form select { padding: 5px 6px; font-size: 13px; }
+      .filter-form .clear-link { padding: 5px 9px; font-size: 12px; border-width: 1.5px; }
+      .page { grid-template-columns: minmax(0, 1fr); }
+      .legend { font-size: 10px; gap: 3px 8px; }
+      .chassis { border-radius: 10px; }
+      .board { width: calc(25% - 3px); }
+      .port { height: 17px; font-size: 10px; gap: 3px; padding: 0 3px; }
+      .port .adc { font-size: 9px; width: 11px; }
+      .detail-code { font-size: 19px; }
+      .detail-sub { font-size: 12px; }
+      table.facts td { font-size: 12px; }
+      table.chain { border-spacing: 0 4px; }
+      .slot { padding: 3px 7px; border-width: 1.5px; border-radius: 8px; }
+      .slot .part { font-size: 12px; }
+      .slot .time { font-size: 9px; }
+      .detail .button { font-size: 10.5px; padding: 4px 8px; }
     }
   </style>
 </head>
-<body class="light-mode">
+<body>
   <div class="fixed-toolbar">
     <a href="/" class="home-button" title="Home">← Home</a>
     <a href="/visualize/grid" class="home-button" title="Antenna Grid" style="margin-left: 10px;">Core Grid</a>
     <a href="/visualize/chains" class="home-button" title="Analog Chains" style="margin-left: 10px;">Chains</a>
     <a href="/visualize/snap-ports" class="home-button" title="SNAP Ports" style="margin-left: 10px;">SNAP Ports</a>
-    <div class="dark-mode-toggle" onclick="toggleDarkMode()" title="Toggle dark/light mode">
+    <div class="dark-mode-toggle" onclick="toggleTheme()" title="Toggle dark/light mode">
       <svg class="moon" xmlns="http://www.w3.org/2000/svg" width="24" height="24"
         viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
         stroke-linecap="round" stroke-linejoin="round" class="feather feather-moon">
@@ -623,225 +360,128 @@
   </div>
   <div class="toolbar-spacer"></div>
 
-  <div class="container{% if selected_chassis or selected_slot %} filtered{% endif %}">
-    <h1>SNAP Ports Visualization</h1>
+  <h1>SNAP Ports</h1>
 
-    <div class="filter-controls">
-      <form method="get" action="/visualize/snap-ports" id="filterForm">
-        <label for="chassis">Chassis:</label>
-        <select name="chassis" id="chassis" onchange="document.getElementById('filterForm').submit()">
-          <option value="">All Chassis</option>
-          {% for c in all_chassis_list %}
-          <option value="{{ c }}" {% if selected_chassis == c|string %}selected{% endif %}>Chassis {{ c }}</option>
-          {% endfor %}
-        </select>
-        
-        <label for="slot">Slot:</label>
-        <select name="slot" id="slot" onchange="document.getElementById('filterForm').submit()">
-          <option value="">All Slots</option>
-          {% for s in all_slot_list %}
-          <option value="{{ s }}" {% if selected_slot == s %}selected{% endif %}>Slot {{ s }}</option>
-          {% endfor %}
-        </select>
-        
-        <button type="button" onclick="window.location.href='/visualize/snap-ports'" class="clear-filter">Clear Filters</button>
-      </form>
-    </div>
+  <form method="get" action="/visualize/snap-ports" class="filter-form" id="filterForm">
+    <select name="chassis" aria-label="Chassis" onchange="document.getElementById('filterForm').submit()">
+      <option value="">All chassis</option>
+      {% for c in all_chassis_list %}
+      <option value="{{ c }}" {% if selected_chassis == c|string %}selected{% endif %}>Chassis {{ c }}</option>
+      {% endfor %}
+    </select>
+    <select name="slot" aria-label="Slot" onchange="document.getElementById('filterForm').submit()">
+      <option value="">All slots</option>
+      {% for s in all_slot_list %}
+      <option value="{{ s }}" {% if selected_slot == s %}selected{% endif %}>Slot {{ s }}</option>
+      {% endfor %}
+    </select>
+    <a class="clear-link" href="/visualize/snap-ports">Clear</a>
+  </form>
 
-    <div class="legend">
-      <div class="legend-item">
-        <div class="legend-box legend-p1"></div>
-        <span>P1 Polarization</span>
+  <div class="page">
+      <div class="legend">
+        <span>Each column is a board; rows are its ADC inputs, with the grid position feeding each.</span>
+        <span><span class="tint p1"></span>P1 chain</span>
+        <span><span class="tint p2"></span>P2 chain</span>
+        <span><span class="tint fragment"></span>no antenna scanned</span>
+        <span><span class="tint empty"></span>empty</span>
       </div>
-      <div class="legend-item">
-        <div class="legend-box legend-p2"></div>
-        <span>P2 Polarization</span>
-      </div>
-      <div class="legend-item">
-        <div class="legend-box legend-empty"></div>
-        <span>Empty Port</span>
-      </div>
-    </div>
 
-    {% for chassis in chassis_list %}
-    <div class="chassis-container">
-      <div class="chassis-header">
-        Chassis {{ chassis }}
-      </div>
-      <div class="slots-grid">
-        {% for slot in slot_list %}
-        <div class="slot-card">
-          <div class="slot-header">
-            Slot {{ slot }}
-          </div>
-          <div class="ports-grid">
-            {% for port in range(12) %}
-            {% set port_data = snap_ports[chassis][slot][port] %}
-            {% set has_p1 = port_data.get('p1') %}
-            {% set has_p2 = port_data.get('p2') %}
-            {% set cell_class = 'port-p1' if has_p1 else ('port-p2' if has_p2 else '') %}
-            {% set board_info = snap_board_info.get((chassis, slot), {}) %}
-            <div class="port-cell {{ cell_class }}" data-port="{{ port }}"
-                 data-chassis="{{ chassis }}" data-slot="{{ slot }}"
-                 data-sn="{{ board_info.get('serial_number', '') }}"
-                 data-mac="{{ board_info.get('mac_address', '') }}"
-                 data-ip="{{ board_info.get('ip_address', '') }}"
-                 data-feng-id="{{ board_info.get('feng_id', '') }}"
-                 onclick="showSnapInfo(this)">
-              <div class="port-number">ADC {{ port }}</div>
-              {% if has_p1 or has_p2 %}
-              <div class="antenna-info">
-                {% if has_p1 %}
-                <div class="grid-info">{{ has_p1.grid_code }} | {{ has_p1.kernel_index }}</div>
-                <div class="antenna-pol pol-p1">P1: {{ has_p1.antenna }}</div>
-                {% endif %}
-                {% if has_p2 %}
-                <div class="grid-info">{{ has_p2.grid_code }} | {{ has_p2.kernel_index }}</div>
-                <div class="antenna-pol pol-p2">P2: {{ has_p2.antenna }}</div>
-                {% endif %}
-              </div>
-              {% else %}
-              <div class="port-empty">—</div>
-              {% endif %}
-            </div>
+    <div class="map-side">
+      {% for chassis in chassis_data %}
+      <div class="chassis">
+        <div class="chassis-title">Chassis {{ chassis.chassis }}</div>
+        <div class="boards">
+          {% for board in chassis.boards %}
+          <div class="board">
+            <div class="board-title"
+                 title="{% if board.board %}Serial {{ board.board.serial_number }} | F-engine ID {{ board.board.feng_id }} | {{ board.board.ip_address }}{% if board.board.swp %} | switch port swp{{ board.board.swp }}{% endif %}{% else %}No board configuration{% endif %}">Slot {{ board.slot }}</div>
+            {% for port in board.ports %}
+            <a class="port{% if port.pol and not port.fragment %} {{ port.pol | lower }}{% endif %}{% if port.fragment %} fragment{% endif %}{% if port.selected %} selected{% endif %}{% if port.group_start %} group-start{% endif %}"
+               href="/visualize/snap-ports?port={{ port.part }}{{ filter_qs }}" title="{{ port.tooltip }}">
+              <span class="adc">{{ port.port }}</span>
+              {% if port.label %}<span class="who">{{ port.label }}</span>{% else %}<span class="none">&mdash;</span>{% endif %}
+            </a>
             {% endfor %}
           </div>
+          {% endfor %}
         </div>
-        {% endfor %}
       </div>
+      {% endfor %}
     </div>
-    {% endfor %}
 
-  </div>
-
-  <!-- SNAP Board Info Modal -->
-  <div id="snapModal" class="modal" onclick="closeModal(event)">
-    <div class="modal-content" onclick="event.stopPropagation()">
-      <button class="close-btn" onclick="closeModal()">&times;</button>
-      <div class="modal-header" id="modalHeader">SNAP Board Info</div>
-      <div class="modal-body" id="modalBody">
-        <!-- Content populated by JavaScript -->
+    {% if selected %}
+    <div class="detail has-selection">
+      <div class="grab"></div>
+      <div class="detail-head">
+        <div>
+          <div class="detail-code">{{ selected.part }}</div>
+          <div class="detail-sub">Chassis {{ selected.chassis }} &middot; Slot {{ selected.slot }} &middot; ADC {{ selected.port }}</div>
+        </div>
+        <div class="detail-actions">
+          {% if selected.chain %}<a class="button" href="/visualize/chains?part={{ selected.chain[0] }}">Open in Chains</a>{% endif %}
+          {% if selected.grid_code %}<a class="button" href="/visualize/grid?grid={{ selected.grid_code }}">Open on Core Grid</a>{% endif %}
+          <a class="button close" href="/visualize/snap-ports{% if filter_qs %}?{{ filter_qs[1:] }}{% endif %}" title="Close">&times;</a>
+        </div>
       </div>
+
+      {% if selected.board %}
+      <table class="facts">
+        <tr><th>F-engine ID</th><td>{{ selected.board.feng_id }}</td></tr>
+        <tr><th>Packet index</th><td>{{ selected.packet_index }}</td></tr>
+        <tr><th>IP address</th><td>{{ selected.board.ip_address }}</td></tr>
+        <tr><th>MAC address</th><td>{{ selected.board.mac_address }}</td></tr>
+        <tr><th>Switch port</th><td>{% if selected.board.swp %}swp{{ selected.board.swp }}{% else %}<span class="unset">not set</span>{% endif %}</td></tr>
+        <tr><th>Board serial</th><td>{{ selected.board.serial_number }}</td></tr>
+        {% if selected.grid_code %}<tr><th>Grid position</th><td>{{ selected.grid_code }}{% if selected.kernel_index is not none %} &middot; kernel index {{ selected.kernel_index }}{% endif %}</td></tr>{% endif %}
+      </table>
+      {% else %}
+      <p class="hint">No board configuration found for this slot.</p>
+      {% endif %}
+
+      <h2>Chain into this port</h2>
+      {% if selected.rows %}
+      <table class="chain">
+        <tbody>
+          {% for row in selected.rows %}
+          <tr>
+            <th>{{ row.label }}</th>
+            <td>
+              <div class="slot">
+                <a class="part" href="/scanner?part={{ row.part }}&action=history" title="View history for {{ row.part }}">{{ row.part }}</a>
+                {% if row.time %}<span class="time">{{ row.time }}</span>{% endif %}
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="hint">Nothing is connected to this port.</p>
+      {% endif %}
     </div>
+    {% else %}
+    <div class="detail is-empty">
+      <p class="hint">Select a port to see its board details and the chain plugged into it.</p>
+    </div>
+    {% endif %}
   </div>
 
   <script>
-    function showSnapInfo(element) {
-      const chassis = element.getAttribute('data-chassis');
-      const slot = element.getAttribute('data-slot');
-      const port = element.getAttribute('data-port');
-      const sn = element.getAttribute('data-sn');
-      const mac = element.getAttribute('data-mac');
-      const ip = element.getAttribute('data-ip');
-      const fengId = element.getAttribute('data-feng-id');
-      
-      const modal = document.getElementById('snapModal');
-      const header = document.getElementById('modalHeader');
-      const body = document.getElementById('modalBody');
-      
-      header.textContent = `SNAP${chassis}${slot} - Port ${port}`;
-      
-      let content = `
-        <div class="modal-row">
-          <div class="modal-label">Chassis:</div>
-          <div class="modal-value">${chassis}</div>
-        </div>
-        <div class="modal-row">
-          <div class="modal-label">Slot:</div>
-          <div class="modal-value">${slot}</div>
-        </div>
-        <div class="modal-row">
-          <div class="modal-label">Port:</div>
-          <div class="modal-value">${port}</div>
-        </div>
-      `;
-      
-      if (sn && fengId) {
-        const packetIndex = parseInt(fengId) * 12 + parseInt(port);
-        content += `
-          <div class="modal-row">
-            <div class="modal-label">Serial Number:</div>
-            <div class="modal-value">${sn}</div>
-          </div>
-          <div class="modal-row">
-            <div class="modal-label">F-Engine ID:</div>
-            <div class="modal-value">${fengId}</div>
-          </div>
-          <div class="modal-row">
-            <div class="modal-label">Packet Index:</div>
-            <div class="modal-value">${packetIndex}</div>
-          </div>
-          <div class="modal-row">
-            <div class="modal-label">MAC Address:</div>
-            <div class="modal-value">${mac}</div>
-          </div>
-          <div class="modal-row">
-            <div class="modal-label">IP Address:</div>
-            <div class="modal-value">${ip}</div>
-          </div>
-        `;
-      } else {
-        content += `
-          <div class="modal-row">
-            <div class="modal-value" style="color: #999; font-style: italic;">
-              No board configuration found
-            </div>
-          </div>
-        `;
-      }
-      
-      body.innerHTML = content;
-      modal.style.display = 'block';
-    }
-    
-    function closeModal(event) {
-      const modal = document.getElementById('snapModal');
-      if (!event || event.target === modal || event.target.classList.contains('close-btn')) {
-        modal.style.display = 'none';
-      }
-    }
-    
-    // Close modal on Escape key
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
-        closeModal();
-      }
-    });
-
-    function toggleDarkMode() {
-      const body = document.body;
-      const button = document.querySelector('.dark-mode-toggle');
-      if (body.classList.contains('dark-mode')) {
-        body.classList.remove('dark-mode');
-        body.classList.add('light-mode');
-        button.textContent = '🌙';
-        localStorage.setItem('theme', 'light');
-      } else {
-        body.classList.remove('light-mode');
-        body.classList.add('dark-mode');
-        button.textContent = '☀️';
-        localStorage.setItem('theme', 'dark');
-      }
+    // Same behaviour as the Chains and Core Grid pages: the sun / moon icons
+    // are swapped by CSS, so the toggle only switches the body class.
+    function toggleTheme() {
+      document.body.classList.toggle('dark-mode');
+      localStorage.setItem('theme', document.body.classList.contains('dark-mode') ? 'dark' : 'light');
     }
 
-    // Load saved theme preference on page load
     window.addEventListener('DOMContentLoaded', () => {
-      const savedTheme = localStorage.getItem('theme');
-      const body = document.body;
-      const button = document.querySelector('.dark-mode-toggle');
-      
-      if (savedTheme === 'dark') {
-        body.classList.remove('light-mode');
-        body.classList.add('dark-mode');
-        button.textContent = '☀️';
-      } else {
-        body.classList.remove('dark-mode');
-        body.classList.add('light-mode');
-        button.textContent = '🌙';
+      if (localStorage.getItem('theme') === 'dark') {
+        document.body.classList.add('dark-mode');
       }
     });
   </script>
-  
+
   <div class="version-footer">
     CAsMan v{{ version }}
   </div>

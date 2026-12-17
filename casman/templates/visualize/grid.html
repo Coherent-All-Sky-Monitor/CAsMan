@@ -147,7 +147,7 @@
         .page {
             display: grid;
             grid-template-columns: max-content minmax(360px, 560px);
-            gap: 28px;
+            gap: 8px 28px;
             justify-content: center;
             align-items: start;
             padding: 0 20px 20px;
@@ -160,8 +160,11 @@
             gap: 6px 14px;
             align-items: center;
             font-size: 12px;
-            margin: 0 0 8px;
-            max-width: 760px;
+            margin: 0;
+            grid-column: 1 / -1;
+            /* span both blocks without widening the columns */
+            width: 0;
+            min-width: 100%;
         }
         .legend .swatch {
             display: inline-block;
@@ -188,7 +191,17 @@
         .legend .tint.both { background: var(--fill-both); }
 
         /* ---- the grid ---- */
-        .grid-table { border-collapse: collapse; background: var(--surface); }
+        /* The table sits in a rounded frame with the same outline as the
+           details panel, so the two blocks match. Cells inside stay square. */
+        .table-frame {
+            display: inline-block;
+            border: 2px solid var(--ink);
+            border-radius: 12px;
+            overflow: hidden;
+            background: var(--surface);
+            vertical-align: top;
+        }
+        .grid-table { border-collapse: collapse; border-style: hidden; background: var(--surface); }
         .grid-table th, .grid-table td { border: 1px solid var(--line); padding: 0; }
         .grid-table th {
             font: bold 10px 'Courier New', monospace;
@@ -346,6 +359,7 @@
             .legend { font-size: 9.5px; gap: 3px 8px; margin: 0 8px 4px; }
             .legend .swatch { width: 9px; height: 6px; margin-right: 3px; }
             .legend .tint { width: 12px; height: 9px; margin-right: 3px; }
+            .table-frame { display: block; border-radius: 10px; margin: 0 4px; }
             .grid-table { width: 100%; }
             .grid-table th { font-size: 8.5px; padding: 0 3px; height: 14px; }
             .grid-table th .full, .cell .full { display: none; }
@@ -416,24 +430,25 @@
     </form>
 
     <div class="page">
-        <div class="grid-side">
             <div class="legend">
                 <span>
                     <span class="meters" style="vertical-align: middle; margin-right: 5px;">
                         <span class="meter"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span>
                         <span class="meter"><i class="on"></i><i class="frag"></i><i class="frag"></i><i></i><i></i></span>
                     </span>
-                    Top bar P1, bottom bar P2. Steps: {{ stage_labels | join(' › ') }}
+                    P1 over P2: {{ stage_labels | join(' › ') }}
                 </span>
                 <span><span class="swatch on"></span>scanned</span>
-                <span><span class="swatch frag"></span>placed by cable number</span>
+                <span><span class="swatch frag"></span>by cable number</span>
                 <span><span class="swatch off"></span>not scanned</span>
-                <span><span class="tint both"></span>P1 and P2 complete</span>
+                <span><span class="tint both"></span>P1 + P2 complete</span>
                 <span><span class="tint p1"></span>P1 complete</span>
-                <span><span class="tint most"></span>more than half scanned</span>
-                <span><span class="tint low"></span>half or less scanned</span>
+                <span><span class="tint most"></span>over half</span>
+                <span><span class="tint low"></span>half or less</span>
             </div>
 
+        <div class="grid-side">
+            <div class="table-frame">
             <table class="grid-table">
                 <thead>
                     <tr>
@@ -459,6 +474,7 @@
                     {% endfor %}
                 </tbody>
             </table>
+            </div>
         </div>
 
         {% if selected %}

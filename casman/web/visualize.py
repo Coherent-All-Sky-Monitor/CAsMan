@@ -1081,196 +1081,150 @@ def antenna_grid():
     )
 
 
+# Order the ADC inputs are laid out on a SNAP board, top to bottom
+_SNAP_PORT_ORDER = [3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8]
+
+
 @visualize_bp.route("/snap-ports")
 def snap_ports():
-    """Display SNAP port visualization with 4x3 grids for each chassis/slot."""
-    import sqlite3
-    from collections import defaultdict
-    from casman.config import get_config
-    from casman.database.antenna_positions import get_all_antenna_positions
-    from casman.database.snap_boards import get_all_snap_boards
+    """SNAP ports: which chain feeds each ADC input.
+
+    Laid out like the Core Grid page: a compact map of every port on the
+    left, and the selected port's board details and chain beside it.
+    """
     from casman.antenna.kernel_index import grid_to_kernel_index
-    from casman.antenna.grid import load_core_layout
-    
-    # Get filter parameters
-    selected_chassis = request.args.get('chassis', '')
-    selected_slot = request.args.get('slot', '')
-    
-    # Get all connections from database
-    db_path = get_config("CASMAN_ASSEMBLED_DB", "database/assembled_casm.db")
-    if db_path is None:
-        raise ValueError("Database path for assembled_casm.db is not set.")
-    
-    # Get antenna positions to lookup grid codes and kernel indices
-    array_id, _, _, _, _ = load_core_layout()
-    positions = get_all_antenna_positions(array_id=array_id)
-    
-    # Create lookup dict: antenna_number -> {grid_code, kernel_index}
-    antenna_info = {}
-    for pos in positions:
-        antenna_info[pos['antenna_number']] = {
-            'grid_code': pos['grid_code'],
-            'kernel_index': grid_to_kernel_index(pos['grid_code'])
-        }
-    
-    # Get SNAP board info
-    snap_boards_list = get_all_snap_boards()
-    snap_board_info = {}
-    for board in snap_boards_list:
-        key = (board['chassis'], board['slot'])
-        snap_board_info[key] = {
-            'serial_number': board['serial_number'],
-            'mac_address': board['mac_address'],
-            'ip_address': board['ip_address'],
-            'feng_id': board['feng_id']
-        }
-    
-    # Build SNAP port mapping
-    # Structure: snap_ports[chassis][slot][port] = {'p1': {...}, 'p2': {...}}
-    snap_ports = defaultdict(lambda: defaultdict(lambda: defaultdict(dict)))
-    
-    # SNAP configuration: 4 chassis, 11 slots (A-K), 12 ports (0-11)
+    from casman.database.snap_boards import get_all_snap_boards
+
     all_chassis_list = [1, 2, 3, 4]
     all_slot_list = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K']
-    
-    # Apply filters
-    if selected_chassis:
-        try:
-            chassis_list = [int(selected_chassis)]
-        except ValueError:
-            chassis_list = all_chassis_list
+
+    # ---- filters ----------------------------------------------------------
+    selected_chassis = request.args.get('chassis', '').strip()
+    selected_slot = request.args.get('slot', '').strip().upper()
+    try:
+        chassis_list = [int(selected_chassis)] if selected_chassis else all_chassis_list
+        if chassis_list[0] not in all_chassis_list:
+            raise ValueError
+    except ValueError:
+        chassis_list, selected_chassis = all_chassis_list, ''
+    if selected_slot in all_slot_list:
+        slot_list = [selected_slot]
     else:
-        chassis_list = all_chassis_list
-    
-    if selected_slot:
-        slot_list = [selected_slot.upper()] if selected_slot.upper() in all_slot_list else all_slot_list
-    else:
-        slot_list = all_slot_list
-    
-    with sqlite3.connect(db_path) as conn:
-        conn.row_factory = sqlite3.Row
-        cursor = conn.cursor()
-        
-        # Get all connections that end at SNAP boards
-        # Use same logic as chains view - only show latest status for each pair
-        cursor.execute("""
-            WITH RECURSIVE
-            latest_connections AS (
-                SELECT 
-                    CASE 
-                        WHEN part_number < connected_to THEN part_number
-                        ELSE connected_to
-                    END as part_a,
-                    CASE 
-                        WHEN part_number < connected_to THEN connected_to
-                        ELSE part_number
-                    END as part_b,
-                    MAX(scan_time) as latest_time
-                FROM assembly
-                WHERE part_number IS NOT NULL AND connected_to IS NOT NULL
-                GROUP BY part_a, part_b
-            ),
-            pair_status AS (
-                SELECT 
-                    a.part_number,
-                    a.connected_to,
-                    a.connected_to_type,
-                    a.connection_status
-                FROM assembly a
-                INNER JOIN latest_connections lc
-                ON (
-                    (a.part_number = lc.part_a AND a.connected_to = lc.part_b) OR
-                    (a.part_number = lc.part_b AND a.connected_to = lc.part_a)
+        slot_list, selected_slot = all_slot_list, ''
+
+    # ---- data -------------------------------------------------------------
+    snap_board_info = {
+        (board['chassis'], board['slot']): board for board in get_all_snap_boards()
+    }
+    try:
+        chains, connections = get_all_chains()
+    except sqlite3.Error:
+        chains, connections = [], {}
+    grouped = _group_chains(chains)
+    type_index = grouped["type_index"]
+    type_names = grouped["type_names"]
+    pos_by_antenna, _ = _load_positions()
+    chain_by_port = {
+        chain[-1]: chain for chain in chains if chain and chain[-1].startswith("SNAP")
+    }
+
+    selected_port = request.args.get('port', '').strip().upper()
+    if not re.match(r"^SNAP[1-4][A-K](0\d|1[01])$", selected_port):
+        selected_port = ''
+
+    def port_info(chassis: int, slot: str, port: int) -> dict:
+        part = f"SNAP{chassis}{slot}{port:02d}"
+        chain = chain_by_port.get(part)
+        info = {
+            "part": part, "port": port, "chain": chain, "pol": None,
+            "antenna": None, "grid_code": None, "kernel_index": None,
+            "label": "", "fragment": False, "selected": part == selected_port,
+            "group_start": port in (7, 11),
+        }
+        tooltip = [part]
+        if chain:
+            head = chain[0]
+            pol = _POL_SUFFIX.search(head)
+            info["pol"] = f"P{pol.group(1)}" if pol else None
+            if type_index(head) == 0 and pol:
+                antenna = head[:-2]
+                grid_code = pos_by_antenna.get(antenna)
+                info.update(
+                    antenna=antenna,
+                    grid_code=grid_code,
+                    kernel_index=grid_to_kernel_index(grid_code) if grid_code else None,
+                    label=grid_code or antenna,
                 )
-                AND a.scan_time = lc.latest_time
-            ),
-            chain AS (
-                SELECT 
-                    part_number,
-                    connected_to,
-                    connected_to_type,
-                    1 as depth,
-                    part_number as start_part
-                FROM pair_status
-                WHERE connection_status = 'connected'
-                
-                UNION ALL
-                
-                SELECT 
-                    ps.part_number,
-                    ps.connected_to,
-                    ps.connected_to_type,
-                    c.depth + 1,
-                    c.start_part
-                FROM pair_status ps
-                JOIN chain c ON ps.part_number = c.connected_to
-                WHERE ps.connection_status = 'connected' AND c.depth < 10
-            )
-            SELECT DISTINCT start_part, connected_to as snap_part
-            FROM chain
-            WHERE connected_to_type = 'SNAP' OR connected_to LIKE 'SNAP%'
-        """)
-        
-        for row in cursor.fetchall():
-            start_part = row['start_part']
-            snap_part = row['snap_part']
-            
-            # Parse SNAP part: SNAP[chassis][slot][port]
-            # e.g. SNAP1A05 -> chassis=1, slot=A, port=5
-            try:
-                snap_str = snap_part[4:]  # Remove 'SNAP' prefix
-                chassis = int(snap_str[0])
-                slot = snap_str[1]
-                port = int(snap_str[2:])
-                
-                # Determine polarization from start part
-                if start_part.endswith('P1'):
-                    pol = 'p1'
-                    antenna = start_part[:-2]  # Remove P1 suffix
-                elif start_part.endswith('P2'):
-                    pol = 'p2'
-                    antenna = start_part[:-2]  # Remove P2 suffix
-                else:
-                    continue  # Skip if not a polarized antenna
-                
-                # Get grid code and kernel index for this antenna
-                info = antenna_info.get(antenna, {})
-                snap_ports[chassis][slot][port][pol] = {
-                    'antenna': antenna,
-                    'grid_code': info.get('grid_code', ''),
-                    'kernel_index': info.get('kernel_index', '')
-                }
-                
-            except (IndexError, ValueError):
-                # Malformed SNAP part number
-                continue
-    
-    # Convert to regular dicts for template
-    snap_ports_dict = {}
-    for chassis in all_chassis_list:
-        snap_ports_dict[chassis] = {}
-        for slot in all_slot_list:
-            snap_ports_dict[chassis][slot] = {}
-            for port in range(12):  # 0-11
-                snap_ports_dict[chassis][slot][port] = snap_ports[chassis][slot][port]
-    
-    # Load SNAP ports template
+                tooltip.append(f"{head} at {grid_code}" if grid_code else f"{head} (no position)")
+                if info["kernel_index"] is not None:
+                    tooltip.append(f"kernel {info['kernel_index']}")
+            else:
+                # Something is plugged in, but its chain does not start at an antenna
+                info.update(fragment=True, label=head)
+                tooltip.append(f"chain starts at {head}, no antenna scanned")
+        else:
+            tooltip.append("nothing connected")
+        info["tooltip"] = " | ".join(tooltip)
+        return info
+
+    chassis_data = []
+    for chassis in chassis_list:
+        boards = []
+        for slot in slot_list:
+            board = snap_board_info.get((chassis, slot))
+            boards.append({
+                "slot": slot,
+                "board": board,
+                "ports": [port_info(chassis, slot, port) for port in _SNAP_PORT_ORDER],
+            })
+        chassis_data.append({"chassis": chassis, "boards": boards})
+
+    # ---- the selected port ------------------------------------------------
+    selected = None
+    if selected_port:
+        chassis, slot, port = int(selected_port[4]), selected_port[5], int(selected_port[6:])
+        info = port_info(chassis, slot, port)
+        board = snap_board_info.get((chassis, slot))
+        linked_at = {dest: scan_time for _, (dest, scan_time, _) in connections.items() if dest}
+        rows = []
+        for part in info["chain"] or []:
+            idx = type_index(part)
+            name = type_names[idx] if idx is not None else ""
+            rows.append({
+                "label": _STAGE_LABELS.get(name, name.title()),
+                "part": part,
+                "time": linked_at.get(part),
+            })
+        selected = dict(
+            info,
+            chassis=chassis,
+            slot=slot,
+            board=board,
+            packet_index=(board["feng_id"] * 12 + port) if board else None,
+            rows=rows,
+        )
+
+    filter_qs = ""
+    if selected_chassis:
+        filter_qs += f"&chassis={selected_chassis}"
+    if selected_slot:
+        filter_qs += f"&slot={selected_slot}"
+
     template_path = os.path.join(
         os.path.dirname(__file__), "..", "templates", "visualize", "snap_ports.html"
     )
     with open(template_path, "r", encoding="utf-8") as f:
         template = f.read()
-    
+
     return render_template_string(
         template,
-        chassis_list=chassis_list,
-        slot_list=slot_list,
+        chassis_data=chassis_data,
         all_chassis_list=all_chassis_list,
         all_slot_list=all_slot_list,
-        snap_ports=snap_ports_dict,
-        snap_board_info=snap_board_info,
         selected_chassis=selected_chassis,
         selected_slot=selected_slot,
+        selected=selected,
+        filter_qs=filter_qs,
     )
 
 

@@ -68,7 +68,8 @@ def generate_snap_boards():
     
     # Write to CSV
     with open(output_path, 'w', newline='') as csvfile:
-        fieldnames = ['chassis', 'slot', 'sn', 'mac', 'ip', 'feng_id', 'notes']
+        # swp (network switch port) is left blank here; fill it in by hand
+        fieldnames = ['chassis', 'slot', 'sn', 'mac', 'ip', 'feng_id', 'swp', 'notes']
         writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
         
         writer.writeheader()
