@@ -520,6 +520,7 @@
                                 {% if slot.fragment %}<span class="note">placed by cable number</span>{% endif %}
                                 {% if slot.board %}
                                 <span class="time">chassis {{ slot.board.chassis }} &middot; board {{ slot.board.slot }} &middot; ADC {{ slot.board.port }}</span>
+                                {% if slot.board.jumper %}<span class="time">jumper {{ slot.board.jumper.backboard_end }} &rarr; {{ slot.board.jumper.snap_end }} &middot; {{ slot.board.jumper.length_in }} in</span>{% endif %}
                                 {% if slot.board.serial_number %}
                                 <span class="time">F-engine ID {{ slot.board.feng_id }} &middot; packet index {{ slot.board.packet_index }}</span>
                                 <span class="time">IP {{ slot.board.ip_address }}</span>

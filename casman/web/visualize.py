@@ -12,6 +12,7 @@ from typing import Dict, List, Optional, Tuple
 
 from flask import Blueprint, jsonify, render_template_string, request, send_from_directory
 
+from casman.assembly.jumper import jumper_for_snap_port
 from casman.config import get_config
 
 logger = logging.getLogger(__name__)
@@ -614,6 +615,9 @@ def build_chain_blocks(
                         "fragment": fragment,
                         "from": previous,
                         "selected": part == selected,
+                        # The jumper cable is fixed by the SNAP input, so it is
+                        # shown as a tag on the arrow rather than as a part.
+                        "jumper": jumper_for_snap_port(part) if part.startswith("SNAP") else None,
                     }
                     previous = cell_id
 
@@ -731,17 +735,18 @@ def build_position_detail(
             linked_at[dest] = scan_time
 
     def board_for(part: str) -> Optional[dict]:
-        if not (part.startswith("SNAP") and snap_board_info):
+        if not part.startswith("SNAP"):
             return None
         try:
             chassis, slot, port = int(part[4]), part[5], int(part[6:])
         except (IndexError, ValueError):
             return None
-        info = snap_board_info.get((chassis, slot))
+        jumper = jumper_for_snap_port(part)
+        info = (snap_board_info or {}).get((chassis, slot))
         if not info:
-            return {"chassis": chassis, "slot": slot, "port": port}
+            return {"chassis": chassis, "slot": slot, "port": port, "jumper": jumper}
         return {
-            "chassis": chassis, "slot": slot, "port": port,
+            "chassis": chassis, "slot": slot, "port": port, "jumper": jumper,
             "serial_number": info.get("serial_number"),
             "mac_address": info.get("mac_address"),
             "ip_address": info.get("ip_address"),
@@ -1135,8 +1140,9 @@ def snap_ports():
     def port_info(chassis: int, slot: str, port: int) -> dict:
         part = f"SNAP{chassis}{slot}{port:02d}"
         chain = chain_by_port.get(part)
+        jumper = jumper_for_snap_port(part)
         info = {
-            "part": part, "port": port, "chain": chain, "pol": None,
+            "part": part, "port": port, "chain": chain, "pol": None, "jumper": jumper,
             "antenna": None, "grid_code": None, "kernel_index": None,
             "label": "", "fragment": False, "selected": part == selected_port,
             "group_start": port in (7, 11),
@@ -1164,6 +1170,8 @@ def snap_ports():
                 tooltip.append(f"chain starts at {head}, no antenna scanned")
         else:
             tooltip.append("nothing connected")
+        if jumper:
+            tooltip.append(f"jumper {jumper['backboard_end']} / {jumper['snap_end']}")
         info["tooltip"] = " | ".join(tooltip)
         return info
 

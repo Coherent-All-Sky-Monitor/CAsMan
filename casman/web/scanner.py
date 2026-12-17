@@ -6,6 +6,7 @@ Provides web interface for scanning, connecting, and disconnecting parts.
 
 import logging
 import os
+import re
 import sqlite3
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
@@ -13,8 +14,16 @@ from typing import Dict, List, Optional, Tuple
 from flask import Blueprint, jsonify, render_template, request
 
 from casman.assembly.connections import (
+    get_current_connections,
     record_assembly_connection,
     record_assembly_disconnection,
+    record_assembly_events,
+)
+from casman.assembly.jumper import (
+    cable_number_for_position,
+    jumper_for_snap_port,
+    pol_number,
+    snap_port_for_position,
 )
 from casman.database.connection import get_database_path
 from casman.database.operations import add_part_note, get_part_notes
@@ -120,68 +129,155 @@ def format_snap_part(chassis: int, slot: str, port: int) -> str:
     return f"SNAP{chassis}{slot}{str(port).zfill(2)}"
 
 
-def get_existing_connections(part_number: str) -> List[Dict]:
-    """Get all existing connections for a part where latest status is 'connected'."""
-    try:
-        db_path = get_database_path("assembled_casm.db", None)
-        with sqlite3.connect(db_path) as conn:
-            cursor = conn.cursor()
+def snap_polarization_error(part_number: str, polarization, snap_part: str) -> Optional[str]:
+    """Why a part of this polarization may not plug into this SNAP input, or None.
 
-            # Normalize part pairs to handle bidirectional connections
-            # (A,B) and (B,A) should be treated as the same connection
-            cursor.execute(
-                """
-                WITH normalized_pairs AS (
-                    SELECT 
-                        CASE WHEN part_number < connected_to 
-                            THEN part_number ELSE connected_to END as part1,
-                        CASE WHEN part_number < connected_to 
-                            THEN connected_to ELSE part_number END as part2,
-                        part_number,
-                        part_type,
-                        polarization,
-                        connected_to,
-                        connected_to_type,
-                        connected_polarization,
-                        connection_status,
-                        scan_time
-                    FROM assembly
-                    WHERE part_number = ? OR connected_to = ?
-                ),
-                latest_per_pair AS (
-                    SELECT part1, part2, MAX(scan_time) as max_time
-                    FROM normalized_pairs
-                    GROUP BY part1, part2
-                )
-                SELECT np.part_number, np.part_type, np.polarization, 
-                       np.connected_to, np.connected_to_type, np.connected_polarization,
-                       np.scan_time
-                FROM normalized_pairs np
-                INNER JOIN latest_per_pair lpp
-                    ON np.part1 = lpp.part1 
-                    AND np.part2 = lpp.part2 
-                    AND np.scan_time = lpp.max_time
-                WHERE np.connection_status = 'connected'
-                ORDER BY np.scan_time DESC
-                """,
-                (part_number, part_number),
-            )
-            rows = cursor.fetchall()
-            return [
-                {
-                    "part_number": row[0],
-                    "part_type": row[1],
-                    "polarization": row[2],
-                    "connected_to": row[3],
-                    "connected_to_type": row[4],
-                    "connected_polarization": row[5],
-                    "scan_time": row[6],
-                }
-                for row in rows
-            ]
-    except sqlite3.Error as e:
-        logger.error("Database error getting connections: %s", e)
-        return []
+    Even ADC ports (0, 2, ...) are the P1 / "A" inputs and odd ports the
+    P2 / "B" inputs. A P1 part must never be recorded on a P2 input or the
+    reverse.
+    """
+    pol = pol_number(polarization)
+    match = re.match(r"^SNAP[1-4][A-K](\d{2})$", str(snap_part))
+    if pol is None or not match:
+        return None
+    port = int(match.group(1))
+    input_pol = port % 2 + 1
+    if input_pol != pol:
+        return (
+            f"Polarization mismatch: {part_number} is P{pol} but {snap_part} "
+            f"(ADC {port}) is a P{input_pol} input. P1 parts use even ADC ports "
+            f"(A inputs), P2 parts use odd ADC ports (B inputs)."
+        )
+    return None
+
+
+def plan_backboard_connection(part_number: str, grid_code: str, pol_letter: str) -> Dict:
+    """Work out everything that connecting a backboard at a grid position involves.
+
+    The position and polarization fix the long coax feeding the backboard,
+    the jumper cable and the SNAP input, so nothing else has to be chosen.
+
+    Returns a dict with ``success``. On success it also carries the backboard,
+    long coax, jumper and SNAP input, the ``connects`` still to be recorded
+    and the ``disconnects`` (existing connections in the way) that have to be
+    undone first.
+    """
+    sorted_types = [name for _, (name, _) in sorted(PART_TYPES.items())]
+    abbrev = {name: ab for _, (name, ab) in PART_TYPES.items()}
+    backboard_type = sorted_types[-2]
+    coax_type = sorted_types[-3]
+
+    part_number = (part_number or "").strip().upper()
+    grid_code = (grid_code or "").strip().upper()
+    details = get_part_details(part_number)
+    if not details:
+        return {"success": False, "error": f"Part {part_number} not found in database"}
+    part_type, part_pol = details
+    if part_type != backboard_type:
+        return {"success": False, "error": f"{part_number} is a {part_type}, not a {backboard_type}"}
+
+    chosen = pol_number(pol_letter)
+    actual = pol_number(part_pol)
+    if chosen is None:
+        return {"success": False, "error": "Choose input A (P1) or B (P2)"}
+    if chosen != actual:
+        letters = {1: "A", 2: "B"}
+        return {
+            "success": False,
+            "error": (
+                f"Polarization mismatch: {part_number} is P{actual}, which goes to "
+                f"{'an A' if actual == 1 else 'a B'} input, but {letters[chosen]} was selected."
+            ),
+        }
+
+    snap = snap_port_for_position(grid_code, chosen)
+    if not snap:
+        return {"success": False, "error": f"No SNAP input is defined for {grid_code}"}
+    snap_part = snap["snap_part"]
+    jumper = jumper_for_snap_port(snap_part)
+
+    cable_number = cable_number_for_position(grid_code)
+    coax_part = f"{abbrev[coax_type]}{cable_number:05d}P{chosen}"
+    coax_known = get_part_details(coax_part) is not None
+
+    wanted = [(part_number, snap_part, backboard_type, "SNAP")]
+    if coax_known:
+        wanted.insert(0, (coax_part, part_number, coax_type, backboard_type))
+
+    def link_key(conn: Dict) -> Tuple[str, str]:
+        return (conn["part_number"], conn["connected_to"])
+
+    current: Dict[Tuple[str, str], Dict] = {}
+    for part in (part_number, snap_part, coax_part):
+        for conn in get_existing_connections(part):
+            current[link_key(conn)] = conn
+
+    wanted_keys = {(a, b) for a, b, _, _ in wanted}
+    disconnects = []
+    for (source, dest), conn in current.items():
+        if (source, dest) in wanted_keys:
+            continue
+        clashes = (
+            dest == snap_part                 # another part is on this SNAP input
+            or source == part_number          # the backboard is on another SNAP input
+            or dest == part_number            # another cable feeds this backboard
+            or source == coax_part            # this long coax feeds another backboard
+        )
+        if clashes:
+            disconnects.append({
+                "part_number": source,
+                "part_type": conn["part_type"],
+                "polarization": conn["polarization"],
+                "connected_to": dest,
+                "connected_to_type": conn["connected_to_type"],
+                "connected_polarization": conn["connected_polarization"],
+            })
+
+    pol_text = str(chosen)
+    connects = []
+    for source, dest, source_type, dest_type in wanted:
+        if (source, dest) in current:
+            continue
+        connects.append({
+            "part_number": source,
+            "part_type": source_type,
+            "polarization": pol_text,
+            "connected_to": dest,
+            "connected_to_type": dest_type,
+            "connected_polarization": "N/A" if dest_type == "SNAP" else pol_text,
+        })
+
+    return {
+        "success": True,
+        "backboard": part_number,
+        "polarization": chosen,
+        "grid_code": grid_code,
+        "long_coax": coax_part,
+        "long_coax_known": coax_known,
+        "jumper": jumper,
+        "snap_part": snap_part,
+        "chassis": snap["chassis"],
+        "slot": snap["slot"],
+        "port": snap["port"],
+        "connects": connects,
+        "disconnects": disconnects,
+        "nothing_to_do": not connects and not disconnects,
+    }
+
+
+def get_existing_connections(part_number: str) -> List[Dict]:
+    """Get all existing connections for a part where latest status is 'connected'.
+
+    A connection into a SNAP input also carries ``jumper``: the jumper cable
+    on that input (see :mod:`casman.assembly.jumper`).
+    """
+    connections = get_current_connections(
+        part_number, db_path=get_database_path("assembled_casm.db", None)
+    )
+    for conn in connections:
+        if str(conn["connected_to"]).startswith("SNAP"):
+            conn["jumper"] = jumper_for_snap_port(conn["connected_to"])
+    return connections
 
 
 # ============================================================================
@@ -429,6 +525,13 @@ def record_connection():
                     }
                 )
 
+        # SNAP inputs are polarization-specific: even ADC ports carry P1
+        # ("A" inputs), odd ADC ports carry P2 ("B" inputs).
+        if connected_to_type == "SNAP":
+            snap_error = snap_polarization_error(part_number, polarization, connected_to)
+            if snap_error:
+                return jsonify({"success": False, "error": snap_error})
+
         # Validate connection sequence (e.g., BACBOARD must connect to SNAP)
         is_valid_seq, seq_error = validate_connection_sequence(
             part_type, connected_to_type
@@ -544,6 +647,59 @@ def record_disconnection():
     except Exception as e:
         logger.error("Error recording disconnection: %s", e)
         return jsonify({"success": False, "error": str(e)})
+
+
+@scanner_bp.route("/api/backboard-plan", methods=["POST"])
+def backboard_plan():
+    """Preview connecting a backboard at a grid position (nothing is recorded)."""
+    data = request.json or {}
+    return jsonify(
+        plan_backboard_connection(
+            data.get("part_number", ""), data.get("grid_code", ""), data.get("pol", "")
+        )
+    )
+
+
+@scanner_bp.route("/api/connect-backboard", methods=["POST"])
+def connect_backboard():
+    """Connect a backboard at a grid position.
+
+    Records long coax -> backboard and backboard -> SNAP input. Connections in
+    the way are only undone when ``replace`` is true, and then everything is
+    written as one unit.
+    """
+    data = request.json or {}
+    plan = plan_backboard_connection(
+        data.get("part_number", ""), data.get("grid_code", ""), data.get("pol", "")
+    )
+    if not plan["success"]:
+        return jsonify(plan)
+    if plan["nothing_to_do"]:
+        return jsonify(dict(plan, message=f"{plan['backboard']} is already connected at {plan['grid_code']}"))
+    if plan["disconnects"] and not data.get("replace"):
+        return jsonify(dict(plan, success=False, needs_replace=True,
+                            error="Other connections are in the way. Confirm to replace them."))
+
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    events = [dict(e, scan_time=now, connection_status="disconnected") for e in plan["disconnects"]]
+    events += [dict(e, scan_time=now, connection_status="connected") for e in plan["connects"]]
+    if not record_assembly_events(events):
+        return jsonify({"success": False, "error": "Failed to record the connection. Nothing was changed."})
+
+    jumper = plan["jumper"]
+    logger.info(
+        "Backboard %s connected at %s -> %s (jumper %s)",
+        plan["backboard"], plan["grid_code"], plan["snap_part"],
+        jumper["backboard_end"] if jumper else "?",
+    )
+    return jsonify(dict(
+        plan,
+        message=(
+            f"Connected {plan['backboard']} at {plan['grid_code']}: "
+            f"jumper {jumper['backboard_end']} to SNAP chassis {plan['chassis']} "
+            f"slot {plan['slot']} ADC {plan['port']}"
+        ),
+    ))
 
 
 @scanner_bp.route("/api/add-parts", methods=["POST"])

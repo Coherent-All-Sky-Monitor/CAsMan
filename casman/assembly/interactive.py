@@ -6,9 +6,17 @@ and assembling parts.
 """
 
 import logging
+import re
 import sqlite3
+from datetime import datetime
 from typing import List, Tuple
 
+from casman.assembly.jumper import (
+    cable_number_for_position,
+    jumper_for_backboard_label,
+    jumper_for_snap_port,
+    pol_number,
+)
 from casman.config import get_config
 from casman.parts.types import load_part_types
 
@@ -252,6 +260,143 @@ def validate_snap_part(part_number: str) -> Tuple[bool, str, str]:
         return False, "", ""
 
 
+def _ask(prompt: str):
+    """Read one answer; None means the user typed 'quit'."""
+    answer = input(prompt).strip()
+    return None if answer.lower() == "quit" else answer
+
+
+def connect_backboard_interactive(backboard: str, polarization: str) -> bool:
+    """Connect a backboard to its SNAP input by way of the jumper cable.
+
+    The jumper cable between a backboard and the SNAP has no barcode, only a
+    printed name at each end, and it fixes which SNAP input is used. So the
+    two steps are asked for by those names:
+
+    1. backboard -> jumper: the name on the backboard end (``N21,1A``)
+    2. jumper -> SNAP: the name on the SNAP end (``A1``)
+
+    The jumper is not stored; what is recorded is backboard -> SNAP input.
+    A P1 backboard is only accepted on an "A" jumper and a P2 on a "B".
+
+    Returns False if the user typed 'quit', True otherwise (whether or not a
+    connection was recorded).
+    """
+    from . import connections
+
+    backboard_pol = pol_number(polarization)
+    current = connections.get_current_connections(backboard)
+
+    onward = [c for c in current if c["part_number"] == backboard]
+    if onward:
+        print(
+            f"Error: {backboard} is already connected to {onward[0]['connected_to']}. "
+            "Disconnect it first (casman scan disconnect)."
+        )
+        return True
+
+    feeding = [c for c in current if c["connected_to"] == backboard]
+    if feeding:
+        print(f"Long coax on this backboard: {feeding[0]['part_number']}")
+    else:
+        print("Note: no long coax is recorded on this backboard yet.")
+
+    # Step 1: backboard -> jumper
+    print("Step 1 of 2: backboard -> jumper cable")
+    while True:
+        label = _ask("Jumper name at the backboard end (e.g. N21,1A): ")
+        if label is None:
+            return False
+        jumper = jumper_for_backboard_label(label)
+        if jumper is None:
+            print(
+                f"'{label}' is not a jumper name. Expected plank, East column "
+                "and A or B, like N21,1A or S3,4B (C0,2A for the center plank)."
+            )
+            continue
+        if backboard_pol and jumper["pol"] != backboard_pol:
+            print(
+                f"Error: Polarization mismatch: {backboard} is P{backboard_pol}, which "
+                f"takes {'an A' if backboard_pol == 1 else 'a B'} jumper, but "
+                f"{jumper['backboard_end']} is {'an A' if jumper['pol'] == 1 else 'a B'} "
+                f"(P{jumper['pol']}) jumper."
+            )
+            continue
+        break
+
+    grid_code = jumper["grid_code"]
+    cable_number = cable_number_for_position(grid_code)
+    print(
+        f"  {backboard} -> jumper {jumper['backboard_end']} "
+        f"({jumper['length_in']} in), grid position {grid_code} P{jumper['pol']}"
+    )
+    if feeding:
+        digits = re.search(r"(\d+)P[12]$", feeding[0]["part_number"])
+        if digits and cable_number and int(digits.group(1)) != cable_number:
+            print(
+                f"Error: {backboard} is fed by {feeding[0]['part_number']}, but "
+                f"{grid_code} is cable number {cable_number}. The long coax and the "
+                "jumper do not belong to the same position. Nothing recorded."
+            )
+            return True
+    elif cable_number:
+        print(f"  (the long coax for {grid_code} is cable number {cable_number})")
+
+    # Step 2: jumper -> SNAP
+    snap_part = jumper["snap_part"]
+    chassis, slot, port = snap_part[4], snap_part[5], int(snap_part[6:])
+    print("Step 2 of 2: jumper cable -> SNAP")
+    print(
+        f"  Jumper {jumper['backboard_end']} goes to SNAP chassis {chassis}, "
+        f"slot {slot}, input {port + 1} (ADC {port})"
+    )
+    while True:
+        far = _ask(f"Jumper name at the SNAP end (should read {jumper['snap_end']}): ")
+        if far is None:
+            return False
+        if far.replace(" ", "").upper() == jumper["snap_end"]:
+            break
+        print(
+            f"That does not match: the SNAP end of jumper {jumper['backboard_end']} "
+            f"is labelled {jumper['snap_end']}. Check the cable."
+        )
+
+    occupied = [
+        c for c in connections.get_current_connections(snap_part)
+        if c["connected_to"] == snap_part and c["part_number"] != backboard
+    ]
+    if occupied:
+        print(
+            f"Error: {snap_part} already has {occupied[0]['part_number']} connected. "
+            "Disconnect it first (casman scan disconnect). Nothing recorded."
+        )
+        return True
+
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        success = connections.record_assembly_connection(
+            part_number=backboard,
+            part_type="BACBOARD",
+            polarization=polarization,
+            scan_time=now,
+            connected_to=snap_part,
+            connected_to_type="SNAP",
+            connected_polarization="N/A",
+            connected_scan_time=now,
+        )
+    except (sqlite3.Error, OSError, IOError) as e:
+        logger.error("Error recording connection: %s", e)
+        success = False
+    if success:
+        print(
+            f"Connection recorded: {backboard} --> {snap_part} "
+            f"(jumper {jumper['backboard_end']} -> {jumper['snap_end']})"
+        )
+    else:
+        print("Failed to record connection to database")
+    return True
+
+
 def scan_and_assemble_interactive() -> None:
     """
     Interactive scanning and assembly function.
@@ -310,100 +455,43 @@ def scan_and_assemble_interactive() -> None:
 
             print(f"Valid part: {first_part} ({first_type}, {first_polarization})")
 
-            # Special handling for BACBOARD -> SNAP connection
+            # A backboard goes to its SNAP input through a jumper cable. The
+            # jumper fixes the input, so it is asked for by its printed names.
             if first_type == "BACBOARD":
-                print(
-                    "This is the last part in the sequence (SNAP). It must be connected to a SNAP board."
-                )
-                print("Enter SNAP/FENG connection details:")
-
-                # Get chassis number
-                while True:
-                    try:
-                        chassis_input = input("Enter chassis number (1-4): ").strip()
-                        if chassis_input.lower() == "quit":
-                            print("Goodbye!")
-                            break
-                        chassis = int(chassis_input)
-                        if 1 <= chassis <= 4:
-                            break
-                        else:
-                            print("Chassis must be between 1 and 4")
-                    except ValueError:
-                        print("Please enter a valid number")
-
-                if chassis_input.lower() == "quit":
-                    break
-
-                # Get SNAP slot (A-K)
-                while True:
-                    slot = input("Enter SNAP slot (A-K): ").strip().upper()
-                    if slot.lower() == "quit":
-                        print("Goodbye!")
-                        break
-                    if slot in ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K"]:
-                        break
-                    else:
-                        print("Slot must be A through K")
-
-                if slot.lower() == "quit":
-                    break
-
-                # Get SNAP port (0-11)
-                while True:
-                    try:
-                        port_input = input("Enter SNAP port (0-11): ").strip()
-                        if port_input.lower() == "quit":
-                            print("Goodbye!")
-                            break
-                        port = int(port_input)
-                        if 0 <= port <= 11:
-                            break
-                        else:
-                            print("Port must be between 0 and 11")
-                    except ValueError:
-                        print("Please enter a valid number")
-
-                if port_input.lower() == "quit":
-                    break
-
-                # Format SNAP part number: SNAP<chassis><slot><port>
-                connected_part = f"SNAP{chassis}{slot}{str(port).zfill(2)}"
-                connected_type = "SNAP"
-                connected_polarization = "N/A"
-
-                print(f"SNAP part formatted: {connected_part}")
-
-            else:
-                # Normal part scanning for non-BACBOARD parts
-                connected_part = input("Scan connected part: ").strip()
-                if connected_part.lower() == "quit":
+                if not connect_backboard_interactive(first_part, first_polarization):
                     print("Goodbye!")
                     break
+                print()
+                continue
 
-                if not connected_part:
-                    print("Please enter a connected part number.")
-                    continue
+            connected_part = input("Scan connected part: ").strip()
+            if connected_part.lower() == "quit":
+                print("Goodbye!")
+                break
 
-                # Validate connected part in database
-                is_valid_connected, connected_type, connected_polarization = (
-                    validate_part_in_database(connected_part)
-                )
-                if not is_valid_connected:
-                    if connected_part.startswith("SNAP"):
-                        print(
-                            f"Error: Invalid SNAP part format '{connected_part}'. Expected format: SNAP<chassis><slot><port> (e.g., SNAP1A00)"
-                        )
-                    else:
-                        print(
-                            f"Error: Part '{connected_part}' not found in parts database."
-                        )
-                    print("Please check the part number and try again.")
-                    continue
+            if not connected_part:
+                print("Please enter a connected part number.")
+                continue
 
-                print(
-                    f"Valid part: {connected_part} ({connected_type}, {connected_polarization})"
-                )
+            # Validate connected part in database
+            is_valid_connected, connected_type, connected_polarization = (
+                validate_part_in_database(connected_part)
+            )
+            if not is_valid_connected:
+                if connected_part.startswith("SNAP"):
+                    print(
+                        f"Error: Invalid SNAP part format '{connected_part}'. Expected format: SNAP<chassis><slot><port> (e.g., SNAP1A00)"
+                    )
+                else:
+                    print(
+                        f"Error: Part '{connected_part}' not found in parts database."
+                    )
+                print("Please check the part number and try again.")
+                continue
+
+            print(
+                f"Valid part: {connected_part} ({connected_type}, {connected_polarization})"
+            )
 
             # Validate connection rules
             is_valid_rules, rules_error = validate_connection_rules(
@@ -411,6 +499,16 @@ def scan_and_assemble_interactive() -> None:
             )
             if not is_valid_rules:
                 print(f"Error: {rules_error}")
+                continue
+
+            # The two ends of a connection must be the same polarization
+            first_pol = pol_number(first_polarization)
+            connected_pol = pol_number(connected_polarization)
+            if first_pol and connected_pol and first_pol != connected_pol:
+                print(
+                    f"Error: Polarization mismatch: {first_part} is P{first_pol} "
+                    f"but {connected_part} is P{connected_pol}."
+                )
                 continue
 
             # Validate chain directionality (first/final part restrictions)
@@ -585,9 +683,13 @@ def scan_and_disassemble_interactive() -> None:
                     conn_pol,
                     scan_time,
                 ) in enumerate(connections, 1):
-                    if part_num == first_part:
+                    jumper = jumper_for_snap_port(connected)
+                    if jumper:
+                        # backboard -> jumper cable -> SNAP input (one recorded link)
                         print(
-                            f"{idx}. {part_num} --> {connected} ({conn_type}) [Scanned: {scan_time}]"
+                            f"{idx}. {part_num} --> jumper {jumper['backboard_end']} -> "
+                            f"{jumper['snap_end']} --> {connected} ({conn_type}) "
+                            f"[Scanned: {scan_time}]"
                         )
                     else:
                         print(

@@ -7,7 +7,7 @@ in the assembled database.
 
 import logging
 import sqlite3
-from typing import Optional
+from typing import List, Optional
 
 from casman.database.connection import get_database_path
 from casman.database.initialization import init_assembled_db
@@ -189,3 +189,134 @@ def record_assembly_disconnection(
         db_dir,
         connection_status="disconnected",
     )
+
+
+def record_assembly_events(events: List[dict], db_dir: Optional[str] = None) -> bool:
+    """Record several connection / disconnection events as one unit.
+
+    Either every event is written or none is, so a workflow that has to
+    disconnect one thing and connect another cannot be left half done.
+
+    Parameters
+    ----------
+    events : list of dict
+        Each with the keys ``part_number``, ``part_type``, ``polarization``,
+        ``connected_to``, ``connected_to_type``, ``connected_polarization``,
+        ``scan_time`` and ``connection_status`` ('connected' or 'disconnected').
+    db_dir : str, optional
+        Custom database directory for testing.
+
+    Returns
+    -------
+    bool
+        True if all events were recorded, False if none were.
+    """
+    if not events:
+        return True
+    try:
+        init_assembled_db(db_dir)
+        db_path = get_database_path("assembled_casm.db", db_dir)
+        conn = sqlite3.connect(db_path)
+        try:
+            with conn:  # one transaction: commit on success, roll back on error
+                conn.executemany(
+                    """
+                    INSERT INTO assembly
+                    (part_number, part_type, polarization, scan_time,
+                     connected_to, connected_to_type, connected_polarization,
+                     connected_scan_time, connection_status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            e["part_number"], e["part_type"], e["polarization"],
+                            e["scan_time"], e["connected_to"], e["connected_to_type"],
+                            e["connected_polarization"], e["scan_time"],
+                            e["connection_status"],
+                        )
+                        for e in events
+                    ],
+                )
+        finally:
+            conn.close()
+        for e in events:
+            logger.info(
+                "Recorded assembly %s: %s -> %s",
+                e["connection_status"], e["part_number"], e["connected_to"],
+            )
+        return True
+    except (sqlite3.Error, KeyError, TypeError) as e:
+        logger.error("Error recording assembly events, nothing written: %s", e)
+        return False
+
+
+def get_current_connections(
+    part_number: str, db_dir: Optional[str] = None, db_path: Optional[str] = None
+) -> List[dict]:
+    """Connections a part is in right now, in either direction.
+
+    The assembly table is a log of connect / disconnect events. A pair of
+    parts is connected when the latest event for that pair says so.
+
+    Returns a list of dicts with ``part_number``, ``part_type``,
+    ``polarization``, ``connected_to``, ``connected_to_type``,
+    ``connected_polarization`` and ``scan_time``; empty on a database error.
+    """
+    try:
+        if db_path is None:
+            db_path = get_database_path("assembled_casm.db", db_dir)
+        with sqlite3.connect(db_path) as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                WITH normalized_pairs AS (
+                    SELECT 
+                        CASE WHEN part_number < connected_to 
+                            THEN part_number ELSE connected_to END as part1,
+                        CASE WHEN part_number < connected_to 
+                            THEN connected_to ELSE part_number END as part2,
+                        part_number,
+                        part_type,
+                        polarization,
+                        connected_to,
+                        connected_to_type,
+                        connected_polarization,
+                        connection_status,
+                        scan_time
+                    FROM assembly
+                    WHERE part_number = ? OR connected_to = ?
+                ),
+                latest_per_pair AS (
+                    SELECT part1, part2, MAX(scan_time) as max_time
+                    FROM normalized_pairs
+                    GROUP BY part1, part2
+                )
+                SELECT np.part_number, np.part_type, np.polarization, 
+                       np.connected_to, np.connected_to_type, np.connected_polarization,
+                       np.scan_time
+                FROM normalized_pairs np
+                INNER JOIN latest_per_pair lpp
+                    ON np.part1 = lpp.part1 
+                    AND np.part2 = lpp.part2 
+                    AND np.scan_time = lpp.max_time
+                WHERE np.connection_status = 'connected'
+                ORDER BY np.scan_time DESC
+                """,
+                (part_number, part_number),
+            )
+            rows = cursor.fetchall()
+            return [
+                {
+                    "part_number": row[0],
+                    "part_type": row[1],
+                    "polarization": row[2],
+                    "connected_to": row[3],
+                    "connected_to_type": row[4],
+                    "connected_polarization": row[5],
+                    "scan_time": row[6],
+                }
+                for row in rows
+            ]
+    except sqlite3.Error as e:
+        logger.error("Database error getting connections: %s", e)
+        return []

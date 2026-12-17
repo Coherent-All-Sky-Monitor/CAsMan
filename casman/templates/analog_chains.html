@@ -212,11 +212,39 @@
       stroke-dasharray: 6 5;
     }
     .connection-arrow.fragment { fill: var(--fragment); }
+    /* The jumper cable between a backboard and its SNAP input is fixed, so
+       it is not a box: its two printed names sit on the arrow, each beside
+       the end it is plugged into. The SNAP column gets a little more room. */
+    .diagram { --jumper-gap: 22px; }
+    .block-grid .box.snap-box { margin-left: calc(var(--arrow-gap) + var(--jumper-gap)); }
+    .jumper-tag {
+      position: absolute;
+      z-index: 4;
+      font: 9px/1 'Courier New', monospace;
+      padding: 2px 3px;
+      border: 1px solid currentColor;
+      border-radius: 4px;
+      background: #f0f0f5;
+      white-space: nowrap;
+      pointer-events: auto;
+      cursor: default;
+    }
+    body.dark-mode .jumper-tag { background: #333; }
+    .legend-jumper {
+      display: inline-block;
+      font: 9px/1 'Courier New', monospace;
+      padding: 2px 3px;
+      border: 1px solid currentColor;
+      border-radius: 4px;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+
     .pol-break { display: none; }
 
     /* Medium screens: keep the aligned columns, just make them narrower */
     @media (max-width: 1419px) {
-      .diagram { --col-w: 158px; --arrow-gap: 22px; }
+      .diagram { --col-w: 158px; --arrow-gap: 22px; --jumper-gap: 20px; }
       .block-grid .monospace { font-size: 9.5px !important; }
       .block-grid .box, .pol-cell { padding: 5px 6px; }
       .ant-id { padding: 5px 4px; }
@@ -227,7 +255,7 @@
        polarization becomes its own row of boxes that wraps onto new lines,
        under a full-width antenna header. */
     @media (max-width: 1219px) {
-      .diagram { --col-w: auto; --arrow-gap: 30px; overflow-x: visible; align-items: stretch; }
+      .diagram { --col-w: auto; --arrow-gap: 30px; --jumper-gap: 26px; overflow-x: visible; align-items: stretch; }
       .chain.block { width: 100%; margin: 14px 0 30px 0; }
       .block-grid { display: flex; flex-wrap: wrap; align-items: center; row-gap: 30px; }
       .block-grid .monospace { font-size: 12px !important; }
@@ -586,6 +614,7 @@
         <div class="diagram-legend">
           <span><span class="legend-swatch"></span>Scanned connection</span>
           <span><span class="legend-swatch fragment"></span>No antenna scanned &mdash; placed by cable number, needs completing</span>
+          <span><span class="legend-jumper">N21,1A</span><span class="legend-jumper">A1</span>Jumper cable names, at the backboard and SNAP ends</span>
           {% if selected_part %}<span><span class="legend-swatch selected"></span>Search match: {{ selected_part }}</span>{% endif %}
         </div>
         {% for block in blocks %}
@@ -602,9 +631,10 @@
                      id="{{ pol.id }}"
                      style="grid-column: 2; grid-row: {{ pol.row }} / span {{ pol.span }};{% if pol.part and pol.part in duplicates %} color: red; border-color: red;{% endif %}">{{ format_pol_cell(pol.part, pol.pol, connections, duplicates) | safe }}</div>
                 {% for cell in pol.cells %}
-                  <div class="box{% if cell.selected %} selected{% endif %}{% if cell.fragment %} fragment{% endif %}"
+                  <div class="box{% if cell.selected %} selected{% endif %}{% if cell.fragment %} fragment{% endif %}{% if cell.part.startswith('SNAP') %} snap-box{% endif %}"
                        id="{{ cell.id }}"
                        {% if cell.from %}data-from="{{ cell.from }}"{% endif %}
+                       {% if cell.jumper %}data-jumper-near="{{ cell.jumper.backboard_end }}" data-jumper-far="{{ cell.jumper.snap_end }}" data-jumper-length="{{ cell.jumper.length_in }}"{% endif %}
                        style="grid-column: {{ cell.col + 1 }}; grid-row: {{ cell.row }};{% if cell.part in duplicates %} color: red; border-color: red;{% endif %}"
                        title="Click to view history for {{ cell.part }}">{{ format_display_data(cell.part, connections, duplicates, snap_board_info) | safe }}</div>
                 {% endfor %}
@@ -742,6 +772,7 @@
         const svg = chainElement.querySelector('.connection-svg');
         if (!svg) return;
         svg.innerHTML = '';
+        chainElement.querySelectorAll('.jumper-tag').forEach(tag => tag.remove());
 
         const targets = chainElement.querySelectorAll('[data-from]');
         if (!targets.length) return;
@@ -785,6 +816,35 @@
             const endY = t.top - chainRect.top;
             const midY = (startY + endY) / 2;
             d = `M ${startX} ${startY} C ${startX} ${midY + 14}, ${endX} ${midY - 14}, ${endX} ${endY - ARROW_HEAD}`;
+          }
+
+          // Jumper cable names: one beside the backboard, one beside the SNAP box
+          if (target.dataset.jumperNear) {
+            const title = `Jumper cable ${target.dataset.jumperNear} / ${target.dataset.jumperFar}, ${target.dataset.jumperLength} in`;
+            const makeTag = text => {
+              const tag = document.createElement('span');
+              tag.className = 'jumper-tag';
+              tag.textContent = text;
+              tag.title = title;
+              chainElement.appendChild(tag);
+              return tag;
+            };
+            const near = makeTag(target.dataset.jumperNear);
+            const far = makeTag(target.dataset.jumperFar);
+            if (t.left >= s.right - 1) {
+              // same line: backboard-end name above the arrow, SNAP-end name below it
+              const y = t.top + t.height / 2 - chainRect.top;
+              near.style.left = (s.right - chainRect.left + 3) + 'px';
+              near.style.top = (y - near.offsetHeight - 4) + 'px';
+              far.style.left = (t.left - chainRect.left - far.offsetWidth - 3) + 'px';
+              far.style.top = (y + 4) + 'px';
+            } else {
+              // wrapped: names beside the vertical run, under the backboard and over the SNAP box
+              near.style.left = (s.left + s.width / 2 - chainRect.left + 6) + 'px';
+              near.style.top = (s.bottom - chainRect.top + 3) + 'px';
+              far.style.left = (t.left + t.width / 2 - chainRect.left + 6) + 'px';
+              far.style.top = (t.top - chainRect.top - far.offsetHeight - 3) + 'px';
+            }
           }
 
           const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');

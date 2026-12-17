@@ -412,10 +412,7 @@
         #chassis-buttons button,
         #slot-buttons button,
         #slot-selection > div > div button,
-        #port-buttons button,
-        #replace-chassis-buttons button,
-        #replace-slot-buttons button,
-        #replace-port-buttons button {
+        #port-buttons button {
             min-height: 60px;
             padding: 15px 20px;
             font-size: 20px;
@@ -429,10 +426,7 @@
         #chassis-buttons button:hover,
         #slot-buttons button:hover,
         #slot-selection > div > div button:hover,
-        #port-buttons button:hover,
-        #replace-chassis-buttons button:hover,
-        #replace-slot-buttons button:hover,
-        #replace-port-buttons button:hover {
+        #port-buttons button:hover {
             transform: scale(1.05);
             box-shadow: 0 4px 8px rgba(0,0,0,0.2);
         }
@@ -440,10 +434,7 @@
         #chassis-buttons button:active,
         #slot-buttons button:active,
         #slot-selection > div > div button:active,
-        #port-buttons button:active,
-        #replace-chassis-buttons button:active,
-        #replace-slot-buttons button:active,
-        #replace-port-buttons button:active {
+        #port-buttons button:active {
             transform: scale(0.98);
         }
         
@@ -662,7 +653,7 @@
             <button onclick="selectAction('history')">Part History</button>
         </div>
         
-        <!-- Row 3: Position Assignment -->
+        <!-- Row 3: Position-based workflows -->
         <div class="button-grid" style="grid-template-columns: 1fr;">
             <button onclick="selectAction('assign-position')">Assign Antenna Position</button>
         </div>
@@ -1010,80 +1001,6 @@
         </div>
     </div>
     
-    <!-- Step 3.5rep: Replace - SNAP Port Choice (for BACKBOARD only) -->
-    <div id="step-replace-snap-choice" class="section hidden">
-        <h2>SNAP Port Selection</h2>
-        <div id="replace-snap-current-info" style="background-color: #fff3cd; padding: 15px; border-radius: 5px; margin-bottom: 15px;"></div>
-        <div style="margin: 20px 0;">
-            <p style="font-size: 16px; margin-bottom: 15px;">Do you want to connect the new BACKBOARD to the same SNAP port or choose a different one?</p>
-            <div class="button-grid" style="grid-template-columns: repeat(2, 1fr); max-width: 600px; margin: 0 auto;">
-                <button onclick="chooseReplaceSnapOption('same')" style="background-color: #28a745; color: white; font-weight: bold;">✓ Same SNAP Port</button>
-                <button onclick="chooseReplaceSnapOption('new')" style="background-color: #007bff; color: white; font-weight: bold;">→ Choose New SNAP Port</button>
-            </div>
-        </div>
-        <div class="nav-buttons">
-            <button onclick="cancelReplacement()">← Cancel</button>
-        </div>
-    </div>
-    
-    <!-- Step 3.6rep: Replace - New SNAP Selection -->
-    <div id="step-replace-new-snap" class="section hidden">
-        <h2>Select New SNAP Port</h2>
-        <div id="replace-new-bacboard-display" class="part-display"></div>
-        
-        <div style="margin: 20px 0;">
-            <h3>Select Chassis Number (1-4)</h3>
-            <div id="replace-chassis-buttons" class="button-grid" style="grid-template-columns: repeat(2, 1fr); max-width: 300px; margin: 10px auto;">
-                <button onclick="selectReplaceChassis(1)">1</button>
-                <button onclick="selectReplaceChassis(2)">2</button>
-                <button onclick="selectReplaceChassis(3)">3</button>
-                <button onclick="selectReplaceChassis(4)">4</button>
-            </div>
-        </div>
-        
-        <div id="replace-slot-selection" class="hidden" style="margin: 20px 0;">
-            <h3>Select SNAP Slot (A-K)</h3>
-            <div id="replace-slot-buttons-container" style="max-width: 450px; margin: 10px auto;">
-                <div id="replace-slot-buttons" class="button-grid" style="grid-template-columns: repeat(3, 1fr); margin-bottom: 10px;">
-                    <button onclick="selectReplaceSlot('A')">A</button>
-                    <button onclick="selectReplaceSlot('B')">B</button>
-                    <button onclick="selectReplaceSlot('C')">C</button>
-                    <button onclick="selectReplaceSlot('D')">D</button>
-                    <button onclick="selectReplaceSlot('E')">E</button>
-                    <button onclick="selectReplaceSlot('F')">F</button>
-                    <button onclick="selectReplaceSlot('G')">G</button>
-                    <button onclick="selectReplaceSlot('H')">H</button>
-                    <button onclick="selectReplaceSlot('I')">I</button>
-                    <button onclick="selectReplaceSlot('J')">J</button>
-                    <button onclick="selectReplaceSlot('K')">K</button>
-                </div>
-            </div>
-        </div>
-        
-        <div id="replace-port-selection" class="hidden" style="margin: 20px 0;">
-            <h3>Select SNAP Port (0-11)</h3>
-            <div id="replace-port-buttons" class="button-grid" style="grid-template-columns: repeat(4, 1fr); max-width: 500px; margin: 10px auto;">
-                <button onclick="selectReplacePort(0)">0</button>
-                <button onclick="selectReplacePort(1)">1</button>
-                <button onclick="selectReplacePort(2)">2</button>
-                <button onclick="selectReplacePort(3)">3</button>
-                <button onclick="selectReplacePort(4)">4</button>
-                <button onclick="selectReplacePort(5)">5</button>
-                <button onclick="selectReplacePort(6)">6</button>
-                <button onclick="selectReplacePort(7)">7</button>
-                <button onclick="selectReplacePort(8)">8</button>
-                <button onclick="selectReplacePort(9)">9</button>
-                <button onclick="selectReplacePort(10)">10</button>
-                <button onclick="selectReplacePort(11)">11</button>
-            </div>
-        </div>
-        
-        <div id="replace-snap-status" class="status-message" style="margin: 20px 0;"></div>
-        <div class="nav-buttons">
-            <button onclick="goToStep('replace-snap-choice')">← Back</button>
-        </div>
-    </div>
-    
     <!-- Step 4rep: Replace - Confirm -->
     <div id="step-replace-confirm" class="section hidden">
         <h2>Confirm Part Replacement</h2>
@@ -1107,6 +1024,8 @@
             </div>
         </div>
         
+        <div id="replace-backboard-reminder" class="hidden" style="margin-bottom: 20px;"></div>
+
         <div style="background-color: #e3f2fd; padding: 15px; border-radius: 5px; margin-bottom: 20px; border-left: 4px solid #1976d2;">
             <strong style="color: #1565c0;">📋 Summary:</strong>
             <p style="margin: 10px 0 0 0; color: #424242;">
@@ -1128,7 +1047,7 @@
         
         <div class="nav-buttons">
             <button onclick="cancelReplacement()">← Cancel</button>
-            <button onclick="confirmReplacement()" style="background-color: #1976d2; color: white; font-weight: bold; padding: 12px 30px; font-size: 16px;">✓ Confirm Replacement</button>
+            <button id="replace-confirm-btn" onclick="confirmReplacement()" style="background-color: #1976d2; color: white; font-weight: bold; padding: 12px 30px; font-size: 16px;">✓ Confirm Replacement</button>
         </div>
     </div>
     
@@ -1195,6 +1114,102 @@
         <div id="history-results" class="status-message" style="margin-top: 20px;"></div>
         <div class="nav-buttons">
             <button onclick="resetScanner()">← Back to Menu</button>
+        </div>
+    </div>
+
+    <!-- Connect Backboard Workflow
+         A backboard's grid position and polarization fix its long coax, its
+         jumper cable and its SNAP input, so only the backboard and the
+         position are entered. -->
+
+    <!-- Backboard: which backboard -->
+    <div id="step-backboard-part" class="section hidden">
+        <h2>Connect Backboard</h2>
+        <p class="status-info status-message">Scan the backboard, or enter its number and polarization</p>
+        <div class="input-group">
+            <label for="backboard-scan-input">Scan or type the backboard number:</label>
+            <input type="text" id="backboard-scan-input" placeholder="e.g. BAC00059P1" autocomplete="off">
+        </div>
+        <div class="input-group">
+            <label for="backboard-number-input">Or build it &mdash; number, then polarization:</label>
+            <input type="number" id="backboard-number-input" placeholder="e.g. 59" min="1" max="99999" inputmode="numeric" pattern="[0-9]*">
+            <div class="button-grid" style="grid-template-columns: repeat(2, 1fr); margin-top: 10px;">
+                <button type="button" onclick="backboardBuild('1')">P1</button>
+                <button type="button" onclick="backboardBuild('2')">P2</button>
+            </div>
+        </div>
+        <div id="backboard-part-status"></div>
+        <div class="nav-buttons">
+            <button onclick="resetScanner()">← Back to Menu</button>
+        </div>
+    </div>
+
+    <!-- Backboard: which position -->
+    <div id="step-backboard-position" class="section hidden">
+        <h2>Where is it going?</h2>
+        <div id="backboard-part-display" class="part-display"></div>
+
+        <div class="input-group">
+            <label>Plank:</label>
+            <div class="button-grid" style="grid-template-columns: repeat(3, 1fr);">
+                <button type="button" id="bb-dir-N" onclick="backboardPick('direction', 'N')">North</button>
+                <button type="button" id="bb-dir-C" onclick="backboardPick('direction', 'C')">Center</button>
+                <button type="button" id="bb-dir-S" onclick="backboardPick('direction', 'S')">South</button>
+            </div>
+        </div>
+        <div id="backboard-row-group" class="input-group hidden">
+            <label for="backboard-row-input">Plank number (1-21):</label>
+            <input type="number" id="backboard-row-input" placeholder="e.g. 21" min="1" max="21" inputmode="numeric" pattern="[0-9]*" oninput="backboardUpdatePreview()">
+        </div>
+        <div class="input-group">
+            <label>East (E01-E06):</label>
+            <div class="button-grid" style="grid-template-columns: repeat(6, 1fr);">
+                <button type="button" id="bb-col-1" onclick="backboardPick('column', 1)">E01</button>
+                <button type="button" id="bb-col-2" onclick="backboardPick('column', 2)">E02</button>
+                <button type="button" id="bb-col-3" onclick="backboardPick('column', 3)">E03</button>
+                <button type="button" id="bb-col-4" onclick="backboardPick('column', 4)">E04</button>
+                <button type="button" id="bb-col-5" onclick="backboardPick('column', 5)">E05</button>
+                <button type="button" id="bb-col-6" onclick="backboardPick('column', 6)">E06</button>
+            </div>
+        </div>
+        <div class="input-group">
+            <label>Input:</label>
+            <div class="button-grid" style="grid-template-columns: repeat(2, 1fr);">
+                <button type="button" id="bb-pol-A" onclick="backboardPick('pol', 'A')">A (P1)</button>
+                <button type="button" id="bb-pol-B" onclick="backboardPick('pol', 'B')">B (P2)</button>
+            </div>
+        </div>
+
+        <div class="status-info status-message" style="margin: 20px 0; font-size: 20px; font-weight: bold; text-align: center;">
+            Jumper cable: <span id="backboard-label-preview">---</span>
+        </div>
+        <div id="backboard-position-status"></div>
+
+        <button id="backboard-next-btn" onclick="backboardPlan()" class="submit-button" style="margin-top: 20px; width: 100%;" disabled>Next</button>
+        <div class="nav-buttons">
+            <button onclick="goToStep('backboard-part')">← Back</button>
+            <button onclick="resetScanner()">Reset</button>
+        </div>
+    </div>
+
+    <!-- Backboard: confirm -->
+    <div id="step-backboard-confirm" class="section hidden">
+        <h2>Confirm Backboard Connection</h2>
+        <div id="backboard-plan-display"></div>
+        <button id="backboard-confirm-btn" onclick="backboardConfirm()" class="submit-button" style="margin-top: 20px; width: 100%;">Confirm</button>
+        <div class="nav-buttons">
+            <button onclick="goToStep('backboard-position')">← Back</button>
+            <button onclick="resetScanner()">Cancel</button>
+        </div>
+    </div>
+
+    <!-- Backboard: result -->
+    <div id="step-backboard-result" class="section hidden">
+        <h2>Backboard Connection Result</h2>
+        <div id="backboard-result" class="status-message"></div>
+        <div class="nav-buttons">
+            <button onclick="backboardAnother()">Connect Another Backboard</button>
+            <button onclick="resetScanner()">Back to Menu</button>
         </div>
     </div>
 
@@ -1418,6 +1433,17 @@
                     </ol>
                 </div>
                 
+                <div data-workflow="backboard" style="margin: 15px 0; padding-left: 15px;">
+                    <p><strong>Connect Backboard</strong> - Connect a backboard by its grid position; the long coax, jumper cable and SNAP input follow from the position</p>
+                    <ol style="margin: 5px 0; padding-left: 30px; font-size: 14px; line-height: 1.6;">
+                        <li>Select Action → Choose Connect Parts, then scan or enter a backboard as the first part; the backboard screens open on their own</li>
+                        <li>Choose Position → Plank (North / Center / South and number), East E01-E06, input A or B</li>
+                        <li>Review → Jumper cable names, SNAP chassis / slot / ADC, and anything that will be replaced</li>
+                        <li>Confirm → Records long coax → backboard and backboard → SNAP together</li>
+                    </ol>
+                    <p style="font-size: 14px;">A P1 backboard only goes to an A input and a P2 backboard only to a B input.</p>
+                </div>
+
                 <div data-workflow="remove" style="margin: 15px 0; padding-left: 15px;">
                     <p><strong>Remove Part</strong> - Disconnect ALL connections to/from a part (destructive operation)</p>
                     <ol style="margin: 5px 0; padding-left: 30px; font-size: 14px; line-height: 1.6;">
@@ -1438,9 +1464,9 @@
                         <li>Enter Old Part → Scan or build part number of part to be replaced</li>
                         <li>View Connections → System displays ALL incoming and outgoing connections</li>
                         <li>Enter New Part → Scan or build part number of replacement (must be same type/polarization)</li>
-                        <li><em>If replacing BACKBOARD:</em> Choose to keep same SNAP port OR select new SNAP port (chassis/slot/port)</li>
-                        <li>Review Replacement → See old part, new part, ALL connections to transfer, and SNAP choice (if applicable)</li>
-                        <li>Confirm Replacement → Execute: disconnect old part from ALL connections, connect new part to ALL connections (with new SNAP if selected)</li>
+                        <li><em>If replacing BACKBOARD:</em> Nothing else to choose. The new backboard keeps the same long coax, jumper cable and SNAP input, and the review screen reminds you which they are</li>
+                        <li>Review Replacement → See old part, new part and ALL connections to transfer</li>
+                        <li>Confirm Replacement → Execute: disconnect old part from ALL connections, connect new part to ALL connections</li>
                         <li>View Result → Success/failure summary for each connection transferred</li>
                     </ol>
                 </div>
@@ -1450,8 +1476,8 @@
                     <ol style="margin: 5px 0; padding-left: 30px; font-size: 14px; line-height: 1.6;">
                         <li>Select Action → Choose Disconnect Parts</li>
                         <li>Choose Input Method → Barcode Reader or Manual Entry</li>
-                        <li>Enter First Part → Scan or build part number</li>
-                        <li>Enter Second Part → Scan or build part number</li>
+                        <li>Enter Part → Scan or build part number</li>
+                        <li>Select Connection → Pick which of its connections to remove. A backboard lists its two separately: long coax → backboard, and backboard → jumper cable → SNAP</li>
                         <li>Review Connection → Verify the specific connection to remove</li>
                         <li>Confirm Disconnection → Execute disconnection</li>
                         <li>View Result → Success message</li>
@@ -1642,6 +1668,7 @@
                     replace: 'Replace Part',
                     history: 'Part History',
                     'assign-position': 'Assign Antenna Position',
+                    backboard: 'Connect Backboard',
                     'add-note': 'Insert Part Notes'
                 };
                 workflowTitleEl.textContent = titleMap[action] || '';
@@ -1676,6 +1703,12 @@
                 return;
             }
             
+            // Connect Backboard has its own screens
+            if (action === 'backboard') {
+                backboardStart();
+                return;
+            }
+
             // Add note action goes to method selection
             if (action === 'add-note') {
                 goToStep('add-note-method');
@@ -1723,11 +1756,6 @@
                 replaceAllConnections: [],
                 replaceOldPartType: null,
                 replaceOldPolarization: null,
-                replaceSnapChoice: null, // 'same' or 'new'
-                replaceNewSnapChassis: null,
-                replaceNewSnapSlot: null,
-                replaceNewSnapPort: null,
-                replaceOldSnapConnection: null, // Store old SNAP connection details
                 notePart: null,
                 notePartType: null,
                 notePolarization: null
@@ -2111,10 +2139,16 @@
                 
                 const nextType = connectionChain[partInfo.part_type];
                 
-                // If next part is the terminal type, show special selection interface
+                // The next part would be a SNAP input. Which input a backboard
+                // uses is fixed by its grid position, so go to the Connect
+                // Backboard screens instead of picking a port by hand.
                 if (nextType === terminalType) {
                     setTimeout(() => {
-                        showSnapSelection();
+                        state.action = 'backboard';
+                        updateGuideDisplay();
+                        const titleEl = document.getElementById('workflow-title');
+                        if (titleEl) titleEl.textContent = 'Connect Backboard';
+                        backboardStart(partInfo);
                     }, 1500);
                     return;
                 }
@@ -3052,37 +3086,57 @@
         }
         
         function showReplaceConfirmation() {
-            // Check if old part is BACKBOARD
-            if (state.replaceOldPart.part_type === 'BACBOARD') {
-                // Find SNAP connection (if any)
-                const snapConnection = state.replaceAllConnections.find(conn => 
-                    (conn.part_number === state.replaceOldPart.part_number && conn.connected_to.startsWith('SNAP')) ||
-                    (conn.connected_to === state.replaceOldPart.part_number && conn.part_number.startsWith('SNAP'))
-                );
-                
-                if (snapConnection) {
-                    // Store SNAP connection details
-                    state.replaceOldSnapConnection = snapConnection;
-                    
-                    // Show SNAP choice screen
-                    const snapInfoDiv = document.getElementById('replace-snap-current-info');
-                    const snapPort = snapConnection.part_number.startsWith('SNAP') ? 
-                        snapConnection.part_number : snapConnection.connected_to;
-                    
-                    snapInfoDiv.innerHTML = `
-                        <h4 style="margin-top: 0; color: #856404;">Current SNAP Connection:</h4>
-                        <p style="font-size: 16px;"><strong>${state.replaceOldPart.part_number}</strong> is connected to <strong>${snapPort}</strong></p>
-                    `;
-                    
-                    goToStep('replace-snap-choice');
-                    return;
-                }
-            }
-            
-            // No SNAP connection or not a BACKBOARD, go to regular confirmation
             showReplaceConfirmationScreen();
         }
-        
+
+        // A backboard keeps its place: same long coax, same jumper cable, same
+        // SNAP input. Say so, and refuse if the SNAP input is the wrong
+        // polarization for it (old cabling that has to be redone instead).
+        function showReplaceBackboardReminder() {
+            const box = document.getElementById('replace-backboard-reminder');
+            const confirmBtn = document.getElementById('replace-confirm-btn');
+            box.classList.add('hidden');
+            box.innerHTML = '';
+            confirmBtn.disabled = false;
+            if (state.replaceOldPart.part_type !== 'BACBOARD') return;
+
+            const oldPart = state.replaceOldPart.part_number;
+            const newPart = state.replaceNewPart.part_number;
+            const coaxConn = state.replaceAllConnections.find(c => c.connected_to === oldPart);
+            const snapConn = state.replaceAllConnections.find(c => c.part_number === oldPart && c.connected_to.startsWith('SNAP'));
+
+            const lines = [];
+            lines.push(coaxConn
+                ? `Long coax: <strong>${coaxConn.part_number}</strong>`
+                : 'Long coax: <em>none recorded</em>');
+            let problem = '';
+            if (snapConn) {
+                const snap = snapConn.connected_to;
+                const port = parseInt(snap.slice(6), 10);
+                const jumper = snapConn.jumper;
+                lines.push(jumper
+                    ? `Jumper cable: <strong>${jumper.backboard_end}</strong> → <strong>${jumper.snap_end}</strong> (${jumper.length_in} in)`
+                    : 'Jumper cable: <em>none defined for this SNAP input</em>');
+                lines.push(`SNAP input: <strong>chassis ${snap[4]}, slot ${snap[5]}, input ${port + 1}</strong> (ADC ${port}, ${snap})`);
+                const inputPol = port % 2 + 1;
+                if (String(inputPol) !== String(state.replaceNewPart.polarization).replace('P', '')) {
+                    problem = `${snap} is a P${inputPol} input, but these backboards are P${String(state.replaceNewPart.polarization).replace('P', '')}. This is old cabling that breaks the A / B rule, so it cannot be carried over. Use <strong>Connect Parts</strong> and scan ${newPart} to put it on its proper input.`;
+                }
+            } else {
+                lines.push('SNAP input: <em>none recorded</em>');
+            }
+
+            box.innerHTML = `
+                <div style="background-color: #fff3cd; padding: 15px; border-radius: 5px; border-left: 4px solid #f57c00; color: #333;">
+                    <strong style="color: #e65100;">Reminder: only the backboard changes</strong>
+                    <p style="margin: 8px 0;"><strong>${newPart}</strong> goes exactly where <strong>${oldPart}</strong> was. Plug the same cables back in:</p>
+                    <div style="font-size: 15px; line-height: 1.7;">${lines.join('<br>')}</div>
+                </div>
+                ${problem ? `<div class="status-error" style="margin-top: 10px;">${problem}</div>` : ''}`;
+            box.classList.remove('hidden');
+            if (problem) confirmBtn.disabled = true;
+        }
+
         function showReplaceConfirmationScreen() {
             function inferType(partNumber, explicitType) {
                 if (explicitType) {
@@ -3093,10 +3147,6 @@
                 }
                 const prefixEntry = Object.entries(partPrefixes).find(([, prefix]) => partNumber.startsWith(prefix));
                 return prefixEntry ? prefixEntry[0] : 'Unknown';
-            }
-
-            function getNewSnapPort() {
-                return `SNAP${state.replaceNewSnapChassis}${state.replaceNewSnapSlot}${String(state.replaceNewSnapPort).padStart(2, '0')}`;
             }
 
             // Display old part with current connections
@@ -3123,19 +3173,7 @@
                 }
             }).join('<br>');
             
-            let connectionInfo = `<strong>All Connections (${state.replaceAllConnections.length}):</strong><br><div style="margin-top: 8px; font-size: 14px;">${connectionList}</div>`;
-            
-            // Add SNAP choice info if applicable
-            if (state.replaceOldPart.part_type === 'BACBOARD' && state.replaceSnapChoice) {
-                if (state.replaceSnapChoice === 'same') {
-                    const snapPort = state.replaceOldSnapConnection.part_number.startsWith('SNAP') ? 
-                        state.replaceOldSnapConnection.part_number : state.replaceOldSnapConnection.connected_to;
-                    connectionInfo += `<br><div style="margin-top: 10px; padding: 10px; background-color: rgba(40, 167, 69, 0.1); border-radius: 4px;"><strong>✓ New BACKBOARD will connect to same SNAP port:</strong> ${snapPort}</div>`;
-                } else if (state.replaceSnapChoice === 'new') {
-                    const newSnapPort = `SNAP${state.replaceNewSnapChassis}${state.replaceNewSnapSlot}${String(state.replaceNewSnapPort).padStart(2, '0')}`;
-                    connectionInfo += `<br><div style="margin-top: 10px; padding: 10px; background-color: rgba(0, 123, 255, 0.1); border-radius: 4px;"><strong>→ New BACKBOARD will connect to new SNAP port:</strong> ${newSnapPort}</div>`;
-                }
-            }
+            const connectionInfo = `<strong>All Connections (${state.replaceAllConnections.length}):</strong><br><div style="margin-top: 8px; font-size: 14px;">${connectionList}</div>`;
             
             document.getElementById('replace-old-connections-info').innerHTML = connectionInfo;
             
@@ -3162,22 +3200,6 @@
                     targetType = state.replaceNewPart.part_type;
                 }
 
-                // Handle BACBOARD SNAP port changes if applicable
-                if (state.replaceOldPart.part_type === 'BACBOARD' && state.replaceSnapChoice === 'new') {
-                    const newSnapPort = getNewSnapPort();
-                    
-                    // If this was an outgoing connection to a SNAP port, use the new SNAP port
-                    if (isOutgoingFromOld && conn.connected_to && conn.connected_to.startsWith('SNAP')) {
-                        target = newSnapPort;
-                        targetType = 'SNAP';
-                    } 
-                    // If this was an incoming connection FROM a SNAP port, use the new SNAP port
-                    else if (!isOutgoingFromOld && conn.part_number && conn.part_number.startsWith('SNAP')) {
-                        source = newSnapPort;
-                        sourceType = 'SNAP';
-                    }
-                }
-
                 // Format the connection display with NEW part highlighted
                 if (isOutgoingFromOld) {
                     return `• Outgoing: <span style="color: #2e7d32; font-weight: bold;">${source}</span> → ${target} (${targetType})`;
@@ -3198,63 +3220,8 @@
             document.getElementById('note-old-part-preview').textContent = state.replaceOldPart.part_number;
             document.getElementById('note-new-part-preview').textContent = state.replaceNewPart.part_number;
             
+            showReplaceBackboardReminder();
             goToStep('replace-confirm');
-        }
-        
-        function chooseReplaceSnapOption(choice) {
-            state.replaceSnapChoice = choice;
-            
-            if (choice === 'same') {
-                // Use same SNAP port, go directly to confirmation
-                showReplaceConfirmationScreen();
-            } else {
-                // Choose new SNAP port
-                const displayDiv = document.getElementById('replace-new-bacboard-display');
-                displayDiv.innerHTML = `<p><strong>New BACKBOARD:</strong> ${state.replaceNewPart.part_number}</p><p>Select new SNAP port:</p>`;
-                goToStep('replace-new-snap');
-            }
-        }
-        
-        function selectReplaceChassis(chassis) {
-            state.replaceNewSnapChassis = chassis;
-            document.getElementById('replace-slot-selection').classList.remove('hidden');
-            
-            // Highlight selected button
-            document.querySelectorAll('#replace-chassis-buttons button').forEach(btn => {
-                btn.classList.remove('button-selected');
-            });
-            event.target.classList.add('button-selected');
-        }
-        
-        function selectReplaceSlot(slot) {
-            state.replaceNewSnapSlot = slot;
-            document.getElementById('replace-port-selection').classList.remove('hidden');
-            
-            // Highlight selected button
-            document.querySelectorAll('#replace-slot-buttons button').forEach(btn => {
-                btn.classList.remove('button-selected');
-            });
-            event.target.classList.add('button-selected');
-        }
-        
-        function selectReplacePort(port) {
-            state.replaceNewSnapPort = port;
-            
-            // Highlight selected button
-            document.querySelectorAll('#replace-port-buttons button').forEach(btn => {
-                btn.classList.remove('button-selected');
-            });
-            event.target.classList.add('button-selected');
-            
-            // Show confirmation
-            const newSnapPort = `SNAP${state.replaceNewSnapChassis}${state.replaceNewSnapSlot}${String(port).padStart(2, '0')}`;
-            const statusDiv = document.getElementById('replace-snap-status');
-            statusDiv.innerHTML = `
-                <div class="status-success">
-                    <p><strong>New SNAP Port Selected:</strong> ${newSnapPort}</p>
-                    <button onclick="showReplaceConfirmationScreen()" style="margin-top: 10px; padding: 15px 30px; background-color: #28a745; color: white; font-weight: bold; border: none; border-radius: 5px; cursor: pointer;">✓ Confirm SNAP Port</button>
-                </div>
-            `;
         }
         
         async function confirmReplacement() {
@@ -3315,13 +3282,6 @@
                         newPart2 = part2;
                         newType2 = type2;
                         newPol2 = pol2;
-                        
-                        // Special case: If this is a BACKBOARD→SNAP connection and user chose new SNAP
-                        if (state.replaceOldPart.part_type === 'BACBOARD' && part2.startsWith('SNAP') && state.replaceSnapChoice === 'new') {
-                            newPart2 = `SNAP${state.replaceNewSnapChassis}${state.replaceNewSnapSlot}${String(state.replaceNewSnapPort).padStart(2, '0')}`;
-                            newType2 = 'SNAP';
-                            newPol2 = state.replaceNewPart.polarization; // SNAP inherits BACKBOARD polarization
-                        }
                     } else {
                         // Old part was the target: source → NEW
                         newPart1 = part1;
@@ -3330,13 +3290,6 @@
                         newPart2 = state.replaceNewPart.part_number;
                         newType2 = state.replaceNewPart.part_type;
                         newPol2 = state.replaceNewPart.polarization;
-                        
-                        // Special case: If this is a SNAP→BACKBOARD connection and user chose new SNAP
-                        if (state.replaceOldPart.part_type === 'BACBOARD' && part1.startsWith('SNAP') && state.replaceSnapChoice === 'new') {
-                            newPart1 = `SNAP${state.replaceNewSnapChassis}${state.replaceNewSnapSlot}${String(state.replaceNewSnapPort).padStart(2, '0')}`;
-                            newType1 = 'SNAP';
-                            newPol1 = state.replaceNewPart.polarization; // SNAP inherits BACKBOARD polarization
-                        }
                     }
                     
                     const connectResponse = await fetch('/scanner/api/record-connection', {
@@ -3458,11 +3411,6 @@
             state.replaceAllConnections = [];
             state.replaceOldPartType = null;
             state.replaceOldPolarization = null;
-            state.replaceSnapChoice = null;
-            state.replaceNewSnapChassis = null;
-            state.replaceNewSnapSlot = null;
-            state.replaceNewSnapPort = null;
-            state.replaceOldSnapConnection = null;
             
             // Clear inputs
             document.getElementById('replace-old-barcode-input').value = '';
@@ -3470,7 +3418,6 @@
             document.getElementById('replace-old-status').innerHTML = '';
             document.getElementById('replace-new-status').innerHTML = '';
             document.getElementById('replace-new-part-section').style.display = 'none';
-            document.getElementById('replace-snap-status').innerHTML = '';
             
             // Clear barcode workflow inputs
             const barcodeNewInput = document.getElementById('replace-new-barcode-input');
@@ -3488,10 +3435,6 @@
             if (noteInput) {
                 noteInput.value = '';
             }
-            
-            // Hide SNAP selection sections
-            document.getElementById('replace-slot-selection').classList.add('hidden');
-            document.getElementById('replace-port-selection').classList.add('hidden');
             
             goToStep('replace-method');
         }
@@ -4098,31 +4041,49 @@
             const listDiv = document.getElementById('connection-list-container');
             listDiv.innerHTML = '<h3>Select Connection:</h3>';
             
-            state.connections.forEach((conn, idx) => {
+            state.connections.forEach((conn) => {
                 const div = document.createElement('div');
                 div.className = 'connection-item';
-                
-                if (conn.part_number === state.firstPart.part_number) {
+                const isSource = conn.part_number === state.firstPart.part_number;
+                const other = isSource ? conn.connected_to : conn.part_number;
+                const otherType = isSource ? conn.connected_to_type : conn.part_type;
+                const source = isSource ? `<strong>${conn.part_number}</strong>` : conn.part_number;
+                const target = isSource ? conn.connected_to : `<strong>${conn.connected_to}</strong>`;
+
+                if (conn.connected_to.startsWith('SNAP')) {
+                    // Backboard -> jumper cable -> SNAP input: one recorded link
                     div.innerHTML = `
-                        <strong>${conn.part_number}</strong> → ${conn.connected_to} (${conn.connected_to_type})
-                        <br><small>Scanned: ${conn.scan_time}</small>
+                        <small>Backboard → jumper cable → SNAP</small><br>
+                        ${source} → ${disconnectJumperText(conn)} → ${target}
+                        <br><small>${disconnectSnapText(conn.connected_to)} · Scanned: ${conn.scan_time}</small>
                     `;
-                    div.onclick = () => selectConnection(conn.connected_to, conn.connected_to_type);
                 } else {
+                    const label = conn.connected_to_type === 'BACBOARD' ? '<small>Long coax → backboard</small><br>' : '';
                     div.innerHTML = `
-                        ${conn.part_number} → <strong>${conn.connected_to}</strong> (${conn.connected_to_type})
+                        ${label}${source} → ${target} (${conn.connected_to_type})
                         <br><small>Scanned: ${conn.scan_time}</small>
                     `;
-                    div.onclick = () => selectConnection(conn.part_number, conn.connected_to_type);
                 }
-                
+                div.onclick = () => selectConnection(other, otherType, conn);
                 listDiv.appendChild(div);
             });
             
             goToStep('select-connection');
         }
         
-        async function selectConnection(otherPartNumber, otherPartType) {
+        function disconnectJumperText(conn) {
+            return conn.jumper
+                ? `jumper ${conn.jumper.backboard_end} → ${conn.jumper.snap_end}`
+                : 'jumper';
+        }
+
+        function disconnectSnapText(snapPart) {
+            const port = parseInt(snapPart.slice(6), 10);
+            return `SNAP chassis ${snapPart[4]}, slot ${snapPart[5]}, input ${port + 1} (ADC ${port})`;
+        }
+
+        async function selectConnection(otherPartNumber, otherPartType, conn) {
+            state.selectedConnection = conn || null;
             // Get the other part's details
             try {
                 const response = await fetch('/scanner/api/validate-part', {
@@ -4149,6 +4110,7 @@
         }
         
         function cancelDisconnection() {
+            state.selectedConnection = null;
             state.firstPart = null;
             state.connections = [];
             resetScanner();
@@ -4176,6 +4138,21 @@
                     </div>
                 `;
             } else {
+                const conn = state.selectedConnection;
+                let jumperNote = '';
+                if (conn && conn.connected_to.startsWith('SNAP')) {
+                    jumperNote = `
+                        <div class="status-info status-message" style="text-align: left;">
+                            <strong>${conn.part_number}</strong> → ${disconnectJumperText(conn)} → <strong>${conn.connected_to}</strong><br>
+                            ${disconnectSnapText(conn.connected_to)}<br>
+                            <small>The jumper cable stays in the SNAP. This records the backboard as unplugged from it; the long coax connection is not touched.</small>
+                        </div>`;
+                } else if (conn && conn.connected_to_type === 'BACBOARD') {
+                    jumperNote = `
+                        <div class="status-info status-message" style="text-align: left;">
+                            <small>Only the long coax → backboard connection is removed; the backboard's jumper / SNAP connection is not touched.</small>
+                        </div>`;
+                }
                 detailsDiv.innerHTML = `
                     <h3>Confirm Disconnection:</h3>
                     <div style="margin: 15px 0;">
@@ -4189,6 +4166,7 @@
                         <p><strong>Part:</strong> ${state.secondPart.part_number}</p>
                         <p><strong>Type:</strong> ${state.secondPart.part_type}</p>
                     </div>
+                    ${jumperNote}
                 `;
             }
             
@@ -4214,17 +4192,30 @@
             try {
                 const endpoint = state.action === 'connect' ? '/scanner/api/record-connection' : '/scanner/api/record-disconnection';
                 
+                // A disconnection is recorded the same way round as the
+                // connection it undoes (source -> target), whichever end was scanned.
+                const picked = state.action === 'disconnect' ? state.selectedConnection : null;
+                const payload = picked ? {
+                    part_number: picked.part_number,
+                    part_type: picked.part_type,
+                    polarization: picked.polarization,
+                    connected_to: picked.connected_to,
+                    connected_to_type: picked.connected_to_type,
+                    connected_polarization: picked.connected_polarization
+                } : {
+                    part_number: state.firstPart.part_number,
+                    part_type: state.firstPart.part_type,
+                    polarization: state.firstPart.polarization,
+                    connected_to: state.secondPart.part_number,
+                    connected_to_type: state.secondPart.part_type,
+                    connected_polarization: state.secondPart.polarization
+                };
+                state.selectedConnection = null;
+
                 const response = await fetch(endpoint, {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({
-                        part_number: state.firstPart.part_number,
-                        part_type: state.firstPart.part_type,
-                        polarization: state.firstPart.polarization,
-                        connected_to: state.secondPart.part_number,
-                        connected_to_type: state.secondPart.part_type,
-                        connected_polarization: state.secondPart.polarization
-                    })
+                    body: JSON.stringify(payload)
                 });
                 
                 const result = await response.json();
@@ -4239,6 +4230,233 @@
             }
         }
         
+        // ===== CONNECT BACKBOARD FUNCTIONS =====
+        // The backboard's grid position and polarization decide its long
+        // coax, its jumper cable and its SNAP input, so the server works those
+        // out; this only collects the backboard and the position.
+
+        let backboardState = { part: null, direction: null, column: null, pol: null, plan: null };
+
+        function backboardEscape(text) {
+            const div = document.createElement('div');
+            div.textContent = text == null ? '' : String(text);
+            return div.innerHTML;
+        }
+
+        function backboardStart(partInfo) {
+            backboardState = { part: null, direction: null, column: null, pol: null, plan: null };
+            document.querySelectorAll('#step-backboard-position .button-selected').forEach(b => b.classList.remove('button-selected'));
+            document.getElementById('backboard-row-input').value = '';
+            document.getElementById('backboard-row-group').classList.add('hidden');
+            document.getElementById('backboard-part-status').innerHTML = '';
+            document.getElementById('backboard-number-input').value = '';
+            const scanInput = document.getElementById('backboard-scan-input');
+            scanInput.value = '';
+            scanInput.onkeypress = e => {
+                if (e.key === 'Enter' && scanInput.value.trim()) backboardCheckPart(scanInput.value.trim());
+            };
+            if (partInfo) {
+                backboardAccept(partInfo);
+                return;
+            }
+            goToStep('backboard-part');
+            scanInput.focus();
+        }
+
+        function backboardBuild(pol) {
+            const number = document.getElementById('backboard-number-input').value;
+            const statusDiv = document.getElementById('backboard-part-status');
+            const prefix = partPrefixes[Object.keys(connectionChain).find(type => connectionChain[type] === terminalType)];
+            if (!number || !prefix) {
+                statusDiv.innerHTML = '<div class="status-error status-message">Enter the backboard number first</div>';
+                return;
+            }
+            backboardCheckPart(`${prefix}${String(number).padStart(5, '0')}P${pol}`);
+        }
+
+        async function backboardCheckPart(partNumber) {
+            const statusDiv = document.getElementById('backboard-part-status');
+            statusDiv.innerHTML = '<div class="status-info status-message">⏳ Checking backboard...</div>';
+            try {
+                const response = await fetch('/scanner/api/validate-part', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({part_number: partNumber.toUpperCase()})
+                });
+                const result = await response.json();
+                if (!result.success) {
+                    statusDiv.innerHTML = `<div class="status-error status-message">${backboardEscape(result.error)}</div>`;
+                    return;
+                }
+                if (connectionChain[result.part_type] !== terminalType) {
+                    statusDiv.innerHTML = `<div class="status-error status-message">${backboardEscape(result.part_number)} is a ${backboardEscape(result.part_type)}, not a backboard</div>`;
+                    return;
+                }
+                statusDiv.innerHTML = '';
+                backboardAccept(result);
+            } catch (error) {
+                statusDiv.innerHTML = `<div class="status-error status-message">Error: ${backboardEscape(error.message)}</div>`;
+            }
+        }
+
+        function backboardAccept(partInfo) {
+            backboardState.part = { part_number: partInfo.part_number, polarization: String(partInfo.polarization) };
+            const letter = backboardState.part.polarization === '2' ? 'B' : 'A';
+            document.getElementById('backboard-part-display').innerHTML = `
+                <h3>Backboard: ${backboardEscape(partInfo.part_number)}</h3>
+                <p>Polarization P${backboardEscape(backboardState.part.polarization)}, so it must go to ${letter === 'A' ? 'an' : 'a'} <strong>${letter}</strong> input.</p>`;
+            document.getElementById('backboard-position-status').innerHTML = '';
+            goToStep('backboard-position');
+            backboardUpdatePreview();
+        }
+
+        function backboardPick(field, value) {
+            backboardState[field] = value;
+            const prefix = { direction: 'bb-dir-', column: 'bb-col-', pol: 'bb-pol-' }[field];
+            document.querySelectorAll(`[id^="${prefix}"]`).forEach(b => b.classList.remove('button-selected'));
+            document.getElementById(prefix + value).classList.add('button-selected');
+            if (field === 'direction') {
+                const rowGroup = document.getElementById('backboard-row-group');
+                if (value === 'C') {
+                    rowGroup.classList.add('hidden');
+                } else {
+                    rowGroup.classList.remove('hidden');
+                    document.getElementById('backboard-row-input').focus();
+                }
+            }
+            backboardUpdatePreview();
+        }
+
+        // Returns {gridCode, label} once every choice is made, else null
+        function backboardPosition() {
+            const { direction, column, pol } = backboardState;
+            if (!direction || !column || !pol) return null;
+            let row = 0;
+            if (direction !== 'C') {
+                row = parseInt(document.getElementById('backboard-row-input').value, 10);
+                if (!row || row < 1 || row > 21) return null;
+            }
+            const arrays = (gridConfig && gridConfig.arrays) || {};
+            const arrayId = (arrays.core && arrays.core.array_id) || 'C';
+            return {
+                gridCode: `${arrayId}${direction}${String(row).padStart(3, '0')}E${String(column).padStart(2, '0')}`,
+                label: `${direction}${row},${column}${pol}`
+            };
+        }
+
+        function backboardUpdatePreview() {
+            const position = backboardPosition();
+            const statusDiv = document.getElementById('backboard-position-status');
+            const nextBtn = document.getElementById('backboard-next-btn');
+            document.getElementById('backboard-label-preview').textContent = position ? position.label : '---';
+            statusDiv.innerHTML = '';
+            let ok = !!position;
+            // A P1 backboard must never go to a B input, nor a P2 backboard to an A input
+            if (backboardState.pol && backboardState.part) {
+                const needed = backboardState.part.polarization === '2' ? 'B' : 'A';
+                if (backboardState.pol !== needed) {
+                    statusDiv.innerHTML = `<div class="status-error status-message">Polarization mismatch: ${backboardEscape(backboardState.part.part_number)} is P${backboardEscape(backboardState.part.polarization)} and can only go to ${needed === 'A' ? 'an' : 'a'} ${needed} input.</div>`;
+                    ok = false;
+                }
+            }
+            nextBtn.disabled = !ok;
+            nextBtn.classList.toggle('button-ready', ok);
+        }
+
+        function backboardLinkList(links) {
+            return links.map(l => `<li>${backboardEscape(l.part_number)} → ${backboardEscape(l.connected_to)}</li>`).join('');
+        }
+
+        async function backboardPlan() {
+            const position = backboardPosition();
+            const statusDiv = document.getElementById('backboard-position-status');
+            if (!position) return;
+            statusDiv.innerHTML = '<div class="status-info status-message">⏳ Working out the connection...</div>';
+            try {
+                const response = await fetch('/scanner/api/backboard-plan', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ part_number: backboardState.part.part_number, grid_code: position.gridCode, pol: backboardState.pol })
+                });
+                const plan = await response.json();
+                if (!plan.success) {
+                    statusDiv.innerHTML = `<div class="status-error status-message">${backboardEscape(plan.error)}</div>`;
+                    return;
+                }
+                statusDiv.innerHTML = '';
+                backboardState.plan = plan;
+                backboardShowPlan(plan);
+            } catch (error) {
+                statusDiv.innerHTML = `<div class="status-error status-message">Error: ${backboardEscape(error.message)}</div>`;
+            }
+        }
+
+        function backboardShowPlan(plan) {
+            const jumper = plan.jumper || {};
+            let html = `
+                <div class="part-display">
+                    <h3>${backboardEscape(plan.backboard)} at ${backboardEscape(plan.grid_code)}</h3>
+                    <p><strong>Jumper cable:</strong> ${backboardEscape(jumper.backboard_end)} → ${backboardEscape(jumper.snap_end)} (${backboardEscape(jumper.length_in)} in)</p>
+                    <p><strong>SNAP input:</strong> chassis ${backboardEscape(plan.chassis)}, slot ${backboardEscape(plan.slot)}, ADC ${backboardEscape(plan.port)} (${backboardEscape(plan.snap_part)})</p>
+                    <p><strong>Long coax:</strong> ${backboardEscape(plan.long_coax)}${plan.long_coax_known ? '' : ' (not in the parts list, so it will not be connected)'}</p>
+                </div>`;
+            if (plan.nothing_to_do) {
+                html += '<div class="status-success status-message">This backboard is already connected here. Nothing to record.</div>';
+            } else {
+                if (plan.connects.length) {
+                    html += `<div class="status-info status-message" style="text-align: left;"><strong>Will connect:</strong><ul style="margin: 8px 20px;">${backboardLinkList(plan.connects)}</ul></div>`;
+                }
+                if (plan.disconnects.length) {
+                    html += `<div class="status-info status-message" style="text-align: left; background-color: #fff3cd; border-color: #ffc107; color: #333;"><strong>These are in the way and will be disconnected first:</strong><ul style="margin: 8px 20px;">${backboardLinkList(plan.disconnects)}</ul></div>`;
+                }
+            }
+            document.getElementById('backboard-plan-display').innerHTML = html;
+            const button = document.getElementById('backboard-confirm-btn');
+            button.disabled = plan.nothing_to_do;
+            button.textContent = plan.disconnects.length ? 'Replace and Connect' : 'Confirm';
+            goToStep('backboard-confirm');
+        }
+
+        async function backboardConfirm() {
+            const button = document.getElementById('backboard-confirm-btn');
+            const plan = backboardState.plan;
+            const position = backboardPosition();
+            if (!plan || !position) return;
+            button.disabled = true;
+            const resultDiv = document.getElementById('backboard-result');
+            try {
+                const response = await fetch('/scanner/api/connect-backboard', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        part_number: plan.backboard,
+                        grid_code: plan.grid_code,
+                        pol: backboardState.pol,
+                        // only agree to replacing what the person was actually shown
+                        replace: plan.disconnects.length > 0
+                    })
+                });
+                const result = await response.json();
+                if (result.success) {
+                    resultDiv.innerHTML = `<div class="status-success status-message">${backboardEscape(result.message)}</div>`;
+                } else if (result.needs_replace) {
+                    // something changed since the preview: show the new plan instead of recording
+                    backboardState.plan = result;
+                    backboardShowPlan(result);
+                    return;
+                } else {
+                    resultDiv.innerHTML = `<div class="status-error status-message">${backboardEscape(result.error)}</div>`;
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `<div class="status-error status-message">Error: ${backboardEscape(error.message)}</div>`;
+            }
+            goToStep('backboard-result');
+        }
+
+        function backboardAnother() {
+            backboardStart();
+        }
+
         // ===== POSITION ASSIGNMENT FUNCTIONS =====
         
         // Grid configuration (loaded from server)

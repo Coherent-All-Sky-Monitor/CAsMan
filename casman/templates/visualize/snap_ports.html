@@ -425,6 +425,12 @@
         </div>
       </div>
 
+      {% if selected.jumper %}
+      <table class="facts">
+        <tr><th>Jumper cable</th><td>{{ selected.jumper.backboard_end }} &rarr; {{ selected.jumper.snap_end }} &middot; {{ selected.jumper.length_in }} in</td></tr>
+        <tr><th>Wired for</th><td>{{ selected.jumper.grid_code }} P{{ selected.jumper.pol }}</td></tr>
+      </table>
+      {% endif %}
       {% if selected.board %}
       <table class="facts">
         <tr><th>F-engine ID</th><td>{{ selected.board.feng_id }}</td></tr>
