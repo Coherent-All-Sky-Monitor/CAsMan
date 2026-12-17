@@ -415,37 +415,27 @@ def cable_grid_code(part: str, coax_prefixes: List[str]) -> Optional[str]:
         return None
 
 
-def build_chain_blocks(
-    chains: List[List[str]],
-    selected_part: Optional[str] = None,
-) -> Tuple[List[dict], List[List[str]], int]:
-    """Group chains into one block per antenna / grid position.
+def _group_chains(chains: List[List[str]]) -> dict:
+    """Group chains by antenna / grid position.
 
-    Each block is drawn as a single antenna box (antenna number and grid
-    position on the left, a P1 half and a P2 half on the right) with the two
-    polarization chains leaving from their halves. Parts sit in a fixed column
-    per part type so the two polarizations line up.
+    Shared by the Chains page and the Core Grid page.
 
-    A chain that does not start at an antenna (a fragment) is placed in the
-    block of the grid position implied by its coax cable number and marked as
-    a fragment. Fragments with no coax part, and chains whose part types are
-    not in assembly order, are returned separately as unplaced chains.
+    A chain that starts at an antenna belongs to that antenna's group, keyed
+    by its grid position when it has one. A chain that does not start at an
+    antenna (a fragment) is placed in the group of the grid position implied
+    by its coax cable number. Fragments with no coax part, and chains whose
+    part types are not in assembly order, are returned as unplaced.
 
-    Parameters
-    ----------
-    chains : list of list of str
-        All connected chains, each a list of part numbers from head to tail.
-    selected_part : str, optional
-        Search term. A part number keeps only the chain containing it. An
-        antenna number without polarization, or a grid code, keeps that whole
-        block.
-
-    Returns
-    -------
-    (blocks, unplaced, n_cols)
-        ``blocks`` is the ordered list of block dicts for the template,
-        ``unplaced`` the chains drawn as plain rows, and ``n_cols`` the number
-        of part-type columns after the antenna.
+    Returns a dict with:
+        groups      {("grid", code) | ("antenna", number): group}
+        unplaced    list of chains
+        type_index  function part -> column index (0 = antenna) or None
+        type_names  part type names in assembly order
+        n_cols      number of part-type columns after the antenna
+    where each group is
+        {"antenna": str | None, "grid_code": str | None,
+         "pols": {"P1": {"main": chain | None, "fragments": [chain, ...]},
+                  "P2": {...}}}
     """
     from casman.parts.types import load_part_types
 
@@ -512,6 +502,53 @@ def build_chain_blocks(
                     break
         if not placed:
             unplaced.append(chain)
+
+    return {
+        "groups": groups,
+        "unplaced": unplaced,
+        "type_index": type_index,
+        "type_names": [name for name, _ in part_types],
+        "n_cols": n_cols,
+    }
+
+
+def build_chain_blocks(
+    chains: List[List[str]],
+    selected_part: Optional[str] = None,
+) -> Tuple[List[dict], List[List[str]], int]:
+    """Group chains into one block per antenna / grid position.
+
+    Each block is drawn as a single antenna box (antenna number and grid
+    position on the left, a P1 half and a P2 half on the right) with the two
+    polarization chains leaving from their halves. Parts sit in a fixed column
+    per part type so the two polarizations line up.
+
+    A chain that does not start at an antenna (a fragment) is placed in the
+    block of the grid position implied by its coax cable number and marked as
+    a fragment. Fragments with no coax part, and chains whose part types are
+    not in assembly order, are returned separately as unplaced chains.
+
+    Parameters
+    ----------
+    chains : list of list of str
+        All connected chains, each a list of part numbers from head to tail.
+    selected_part : str, optional
+        Search term. A part number keeps only the chain containing it. An
+        antenna number without polarization, or a grid code, keeps that whole
+        block.
+
+    Returns
+    -------
+    (blocks, unplaced, n_cols)
+        ``blocks`` is the ordered list of block dicts for the template,
+        ``unplaced`` the chains drawn as plain rows, and ``n_cols`` the number
+        of part-type columns after the antenna.
+    """
+    grouped = _group_chains(chains)
+    groups = grouped["groups"]
+    unplaced = grouped["unplaced"]
+    type_index = grouped["type_index"]
+    n_cols = grouped["n_cols"]
 
     # ---- search filter -----------------------------------------------------
     selected = (selected_part or "").strip().upper()
@@ -616,6 +653,130 @@ def build_chain_blocks(
     return blocks, unplaced, n_cols
 
 
+def build_grid_status(chains: List[List[str]]) -> Tuple[Dict[str, dict], dict]:
+    """Per-position chain status for the Core Grid page.
+
+    For every grid position that has anything connected, report how far each
+    polarization's chain gets, one stage per part type after the antenna
+    (LNA, short coax, long coax, backboard, SNAP).
+
+    Returns
+    -------
+    (status, grouped)
+        ``status`` maps grid_code -> {"P1": pol_status, "P2": pol_status} where
+        pol_status is {"stages": [state, ...], "summary": str} and each state
+        is "on" (scanned in the antenna's chain), "frag" (a fragment placed by
+        its cable number) or "off" (nothing recorded). ``grouped`` is the
+        result of :func:`_group_chains`, for reuse by the caller.
+    """
+    grouped = _group_chains(chains)
+    type_index = grouped["type_index"]
+    n_cols = grouped["n_cols"]
+    type_names = grouped["type_names"]
+
+    def pol_status(pol: dict) -> dict:
+        stages = ["off"] * n_cols
+        last = None
+        for part in pol["main"] or []:
+            idx = type_index(part)
+            if idx:
+                stages[idx - 1] = "on"
+                last = part
+        fragment_parts = 0
+        for fragment in pol["fragments"]:
+            for part in fragment:
+                idx = type_index(part)
+                if idx and stages[idx - 1] == "off":
+                    stages[idx - 1] = "frag"
+                    fragment_parts += 1
+        if last is None:
+            summary = "nothing scanned"
+        elif stages[-1] == "on":
+            summary = f"reaches {last}"
+        else:
+            summary = f"stops at {last}"
+        if fragment_parts:
+            summary += f"; {fragment_parts} part(s) placed by cable number"
+        return {"stages": stages, "summary": summary}
+
+    status: Dict[str, dict] = {}
+    for (kind, value), group in grouped["groups"].items():
+        if kind == "grid":
+            status[value] = {
+                pol: pol_status(group["pols"][pol]) for pol in ("P1", "P2")
+            }
+    grouped["stage_names"] = type_names[1:]
+    return status, grouped
+
+
+def build_position_detail(
+    group: Optional[dict],
+    grouped: dict,
+    connections: Dict[str, Tuple[Optional[str], Optional[str], Optional[str]]],
+    snap_board_info: Optional[Dict[Tuple[int, str], Dict[str, str]]] = None,
+) -> List[dict]:
+    """Rows for the Core Grid detail panel: one row per part type, P1 and P2.
+
+    Each row is {"stage": name, "P1": slot, "P2": slot}; a slot is None when
+    nothing is recorded, otherwise {"part", "fragment", "time", "board"} where
+    ``time`` is when the part was connected to the one before it and ``board``
+    carries SNAP board details for a SNAP port.
+    """
+    type_index = grouped["type_index"]
+    type_names = grouped["type_names"]
+
+    linked_at: Dict[str, Optional[str]] = {}
+    for source, (dest, scan_time, _) in connections.items():
+        if dest:
+            linked_at[dest] = scan_time
+
+    def board_for(part: str) -> Optional[dict]:
+        if not (part.startswith("SNAP") and snap_board_info):
+            return None
+        try:
+            chassis, slot, port = int(part[4]), part[5], int(part[6:])
+        except (IndexError, ValueError):
+            return None
+        info = snap_board_info.get((chassis, slot))
+        if not info:
+            return {"chassis": chassis, "slot": slot, "port": port}
+        return {
+            "chassis": chassis, "slot": slot, "port": port,
+            "serial_number": info.get("serial_number"),
+            "mac_address": info.get("mac_address"),
+            "ip_address": info.get("ip_address"),
+            "feng_id": info.get("feng_id"),
+            "packet_index": (info.get("feng_id") or 0) * 12 + port,
+        }
+
+    slots: Dict[str, Dict[int, dict]] = {"P1": {}, "P2": {}}
+    if group:
+        for pol in ("P1", "P2"):
+            data = group["pols"][pol]
+            sources = [(data["main"] or [], False)] + [(f, True) for f in data["fragments"]]
+            for chain, is_fragment in sources:
+                for part in chain:
+                    idx = type_index(part)
+                    if idx is None or idx in slots[pol]:
+                        continue
+                    slots[pol][idx] = {
+                        "part": part,
+                        "fragment": is_fragment,
+                        "time": linked_at.get(part),
+                        "board": board_for(part),
+                    }
+            if group["antenna"] and 0 not in slots[pol]:
+                slots[pol][0] = {
+                    "part": f"{group['antenna']}{pol}",
+                    "fragment": False, "time": None, "board": None,
+                }
+
+    return [
+        {"stage": name, "P1": slots["P1"].get(i), "P2": slots["P2"].get(i)}
+        for i, name in enumerate(type_names)
+    ]
+
+
 # ============================================================================
 # ROUTES
 # ============================================================================
@@ -690,138 +851,211 @@ def visualize_index():
     )
 
 
+_STAGE_LABELS = {
+    "ANTENNA": "Antenna",
+    "LNA": "LNA",
+    "COAXSHORT": "Short coax",
+    "COAXLONG": "Long coax",
+    "BACBOARD": "Backboard",
+    "SNAP": "SNAP",
+}
+
+
+def _grid_coordinates(grid_code: str) -> Optional[dict]:
+    """Surveyed coordinates for a grid position, or None if not loaded."""
+    try:
+        from casman.database.connection import get_database_path
+
+        with sqlite3.connect(get_database_path("parts.db", None)) as conn:
+            conn.row_factory = sqlite3.Row
+            row = conn.execute(
+                "SELECT latitude, longitude, height, coordinate_system "
+                "FROM grid_positions WHERE grid_code = ?",
+                (grid_code,),
+            ).fetchone()
+        return dict(row) if row else None
+    except sqlite3.Error:
+        return None
+
+
 @visualize_bp.route("/grid")
 def antenna_grid():
-    """Display antenna grid position visualization."""
-    from casman.antenna.grid import load_core_layout, load_array_layout, format_grid_code, get_array_name_for_id
-    from casman.config import get_config
-    from casman.database.antenna_positions import get_all_antenna_positions
-    from casman.antenna.chain import get_snap_ports_for_antenna, format_snap_port
-    from casman.antenna.kernel_index import grid_to_kernel_index
+    """Display the antenna grid with per-position chain status.
 
-    # Get array selection from query parameter (default to core)
+    Everything on this page is read from the local databases. It deliberately
+    does not call the ``casman.antenna`` chain helpers, which check GitHub
+    Releases and can download a database snapshot over the local copy.
+    """
+    from casman.antenna.grid import (
+        format_grid_code,
+        load_array_layout,
+        load_core_layout,
+        parse_grid_code,
+    )
+    from casman.antenna.kernel_index import grid_to_kernel_index, kernel_index_to_grid
+    from casman.database.antenna_positions import (
+        get_all_antenna_positions,
+        get_antenna_position,
+        strip_polarization,
+    )
+    from casman.database.snap_boards import get_all_snap_boards
+
+    # ---- which array ------------------------------------------------------
     array_name = request.args.get("array", "core").strip().lower()
-    
-    # Load all available arrays
     grid_config = get_config("grid", {})
-    available_arrays = {name: data for name, data in grid_config.items() 
-                       if isinstance(data, dict) and "array_id" in data}
-    
-    # Validate requested array, default to core if invalid
+    available_arrays = {name: data for name, data in grid_config.items()
+                        if isinstance(data, dict) and "array_id" in data}
     if array_name not in available_arrays:
         array_name = "core"
-    
-    # Load selected array configuration
     try:
-        array_id, north_rows, south_rows, east_columns, allow_expansion = load_array_layout(array_name)
+        array_id, north_rows, south_rows, east_columns, _ = load_array_layout(array_name)
     except KeyError:
-        array_id, north_rows, south_rows, east_columns, allow_expansion = load_core_layout()
+        array_id, north_rows, south_rows, east_columns, _ = load_core_layout()
         array_name = "core"
 
-    # Get all antenna positions for this array
     positions = get_all_antenna_positions(array_id=array_id)
+    antenna_at = {(p["row_offset"], p["east_col"]): p["antenna_number"] for p in positions}
 
-    # Build grid data structure
-    # Row order: N{max}, N{max-1}, ..., N01, C000, S01, ..., S{max}
-    grid_data = []
+    # ---- chain status for every position ----------------------------------
+    chains, connections = get_all_chains()
+    status, grouped = build_grid_status(chains)
+    stage_names = grouped["stage_names"]
+    empty_pol = {"stages": ["off"] * len(stage_names), "summary": "nothing scanned"}
 
-    # North rows (reversed so highest row is at top)
-    for row_offset in range(north_rows, 0, -1):
-        row = {"label": f"N{row_offset:03d}", "cells": []}
-        for col in range(1, east_columns + 1):  # 1-based column indexing
-            grid_code = format_grid_code(array_id, 'N', row_offset, col)
-            kernel_idx = grid_to_kernel_index(grid_code)
-            cell = {"row_offset": row_offset, "east_col": col, "antenna": None, 
-                    "grid_code": grid_code, "kernel_index": kernel_idx}
-            # Find antenna at this position
-            for pos in positions:
-                if pos["row_offset"] == row_offset and pos["east_col"] == col:
-                    cell["antenna"] = pos["antenna_number"]
-                    break
-            row["cells"].append(cell)
-        grid_data.append(row)
-
-    # Center row
-    row = {"label": "C000", "cells": []}
-    for col in range(1, east_columns + 1):  # 1-based column indexing
-        grid_code = format_grid_code(array_id, 'C', 0, col)
-        kernel_idx = grid_to_kernel_index(grid_code)
-        cell = {"row_offset": 0, "east_col": col, "antenna": None,
-                "grid_code": grid_code, "kernel_index": kernel_idx}
-        for pos in positions:
-            if pos["row_offset"] == 0 and pos["east_col"] == col:
-                cell["antenna"] = pos["antenna_number"]
-                break
-        row["cells"].append(cell)
-    grid_data.append(row)
-
-    # South rows
-    for row_offset in range(-1, -(south_rows + 1), -1):
-        row = {"label": f"S{abs(row_offset):03d}", "cells": []}
-        for col in range(1, east_columns + 1):  # 1-based column indexing
-            grid_code = format_grid_code(array_id, 'S', abs(row_offset), col)
-            kernel_idx = grid_to_kernel_index(grid_code)
-            cell = {"row_offset": row_offset, "east_col": col, "antenna": None,
-                    "grid_code": grid_code, "kernel_index": kernel_idx}
-            for pos in positions:
-                if pos["row_offset"] == row_offset and pos["east_col"] == col:
-                    cell["antenna"] = pos["antenna_number"]
-                    break
-            row["cells"].append(cell)
-        grid_data.append(row)
-
-    # Get search parameters
-    search_antenna = request.args.get("antenna", "").strip()
-    search_grid = request.args.get("grid", "").strip()
+    # ---- what is selected -------------------------------------------------
+    search_antenna = request.args.get("antenna", "").strip().upper()
+    search_grid = request.args.get("grid", "").strip().upper()
     search_kernel = request.args.get("kernel", "").strip()
+    # One search box: work out whether it holds a kernel index, a grid code
+    # or an antenna number. The separate ?antenna= / ?grid= / ?kernel=
+    # parameters still work, for links from other pages.
+    query = request.args.get("q", "").strip().upper().replace(" ", "")
+    if query and not (search_antenna or search_grid or search_kernel):
+        grid_match = re.match(r"^([A-Z])?([NCS])(\d{1,3})E(\d{1,2})$", query)
+        antenna_match = re.match(r"^ANT(\d{1,5})(P[12])?$", query)
+        if query.isdigit():
+            search_kernel = query
+        elif grid_match:
+            # Accepts the short form people say out loud, e.g. N21E1
+            letter, direction, offset, east = grid_match.groups()
+            search_grid = f"{letter or array_id}{direction}{int(offset):03d}E{int(east):02d}"
+        elif antenna_match:
+            search_antenna = f"ANT{int(antenna_match.group(1)):05d}"
+        else:
+            search_antenna = query
 
-    # Determine selected antenna and position
-    selected_antenna = None
-    selected_position = None
-    snap_info = None
+    selected_code: Optional[str] = None
+    selected_antenna: Optional[str] = None
+    searched = bool(search_antenna or search_grid or search_kernel)
 
     if search_antenna:
-        # Search by antenna number
-        for pos in positions:
-            if pos["antenna_number"] == search_antenna:
-                selected_antenna = search_antenna
-                selected_position = pos
-                # Add kernel index to position info
-                selected_position["kernel_index"] = grid_to_kernel_index(pos["grid_code"])
-                # Get SNAP ports
-                snap_info = get_snap_ports_for_antenna(search_antenna)
-                break
+        base = strip_polarization(search_antenna)
+        position = get_antenna_position(base)
+        if position:
+            selected_antenna, selected_code = base, position["grid_code"]
+        elif ("antenna", base) in grouped["groups"]:
+            selected_antenna = base  # connected, but not assigned a position
     elif search_grid:
-        # Search by grid code
-        for pos in positions:
-            if pos["grid_code"] == search_grid:
-                selected_antenna = pos["antenna_number"]
-                selected_position = pos
-                # Add kernel index to position info
-                selected_position["kernel_index"] = grid_to_kernel_index(pos["grid_code"])
-                # Get SNAP ports
-                snap_info = get_snap_ports_for_antenna(selected_antenna)
-                break
-    elif search_kernel:
-        # Search by kernel index
-        from casman.antenna.kernel_index import kernel_index_to_grid
         try:
-            kernel_idx = int(search_kernel)
-            target_grid_code = kernel_index_to_grid(kernel_idx)
-            if target_grid_code:
-                for pos in positions:
-                    if pos["grid_code"] == target_grid_code:
-                        selected_antenna = pos["antenna_number"]
-                        selected_position = pos
-                        # Add kernel index to position info
-                        selected_position["kernel_index"] = kernel_idx
-                        # Get SNAP ports
-                        snap_info = get_snap_ports_for_antenna(selected_antenna)
-                        break
+            selected_code = parse_grid_code(search_grid, enforce_bounds=False).grid_code
         except ValueError:
-            pass  # Invalid kernel index input
+            selected_code = None
+    elif search_kernel:
+        try:
+            selected_code = kernel_index_to_grid(int(search_kernel))
+        except ValueError:
+            selected_code = None
 
-    # Load grid template
+    selected = None
+    if selected_code or selected_antenna:
+        if selected_code and not selected_antenna:
+            for p in get_all_antenna_positions():
+                if p["grid_code"] == selected_code:
+                    selected_antenna = p["antenna_number"]
+                    break
+        group = (
+            grouped["groups"].get(("grid", selected_code)) if selected_code
+            else grouped["groups"].get(("antenna", selected_antenna))
+        )
+        if group is None:
+            group = {
+                "antenna": selected_antenna,
+                "grid_code": selected_code,
+                "pols": {"P1": {"main": None, "fragments": []},
+                         "P2": {"main": None, "fragments": []}},
+            }
+
+        snap_board_info = {
+            (board["chassis"], board["slot"]): board for board in get_all_snap_boards()
+        }
+        assignment = get_antenna_position(selected_antenna) if selected_antenna else None
+        selected = {
+            "grid_code": selected_code,
+            "antenna": selected_antenna,
+            "kernel_index": grid_to_kernel_index(selected_code) if selected_code else None,
+            "assigned_at": assignment["assigned_at"] if assignment else None,
+            "notes": assignment["notes"] if assignment else None,
+            "coordinates": _grid_coordinates(selected_code) if selected_code else None,
+            "rows": [
+                dict(row, label=_STAGE_LABELS.get(row["stage"], row["stage"].title()))
+                for row in build_position_detail(group, grouped, connections, snap_board_info)
+            ],
+            "status": status.get(selected_code) if selected_code else None,
+            "chains_link": selected_code or selected_antenna,
+        }
+
+    # ---- grid rows, north to south ----------------------------------------
+    def make_cell(direction: str, row_offset: int, col: int) -> dict:
+        grid_code = format_grid_code(array_id, direction, abs(row_offset), col)
+        antenna = antenna_at.get((row_offset, col))
+        cell_status = status.get(grid_code)
+        if cell_status is None and antenna:
+            cell_status = {"P1": empty_pol, "P2": empty_pol}
+        kernel_idx = grid_to_kernel_index(grid_code)
+        tooltip = [grid_code, antenna or "no antenna assigned"]
+        tooltip.append(f"kernel {kernel_idx}" if kernel_idx is not None else "not kernel-mapped")
+        if cell_status:
+            tooltip.append(f"P1: {cell_status['P1']['summary']}")
+            tooltip.append(f"P2: {cell_status['P2']['summary']}")
+        digits = re.sub(r"^\D+0*", "", antenna) if antenna else ""
+        # Background colour: which chains are complete, else how much is scanned.
+        # Parts placed by cable number are not counted as scanned.
+        fill = None
+        if antenna and cell_status:
+            p1_done = all(state == "on" for state in cell_status["P1"]["stages"])
+            p2_done = all(state == "on" for state in cell_status["P2"]["stages"])
+            stages = cell_status["P1"]["stages"] + cell_status["P2"]["stages"]
+            scanned = sum(1 for state in stages if state == "on")
+            if p1_done and p2_done:
+                fill = "both"        # blue: both chains reach a SNAP port
+            elif p1_done:
+                fill = "p1"          # green: the P1 chain reaches a SNAP port
+            elif scanned * 2 > len(stages):
+                fill = "most"        # yellow: more than half scanned
+            else:
+                fill = "low"         # red: half or less scanned
+            tooltip.append(f"{scanned} of {len(stages)} connections scanned")
+        return {
+            "fill": fill,
+            "grid_code": grid_code,
+            "antenna": antenna,
+            "antenna_short": digits or (antenna or ""),
+            "kernel_index": kernel_idx,
+            "status": cell_status,
+            "tooltip": " | ".join(tooltip),
+            "selected": grid_code == selected_code,
+        }
+
+    grid_data = []
+    for row_offset in range(north_rows, 0, -1):
+        grid_data.append({"label": f"N{row_offset:03d}", "cells": [
+            make_cell("N", row_offset, col) for col in range(1, east_columns + 1)]})
+    grid_data.append({"label": "C000", "cells": [
+        make_cell("C", 0, col) for col in range(1, east_columns + 1)]})
+    for row_offset in range(-1, -(south_rows + 1), -1):
+        grid_data.append({"label": f"S{abs(row_offset):03d}", "cells": [
+            make_cell("S", row_offset, col) for col in range(1, east_columns + 1)]})
+
     template_path = os.path.join(
         os.path.dirname(__file__), "..", "templates", "visualize", "grid.html"
     )
@@ -831,19 +1065,19 @@ def antenna_grid():
     return render_template_string(
         template,
         grid_data=grid_data,
+        stage_names=stage_names,
+        stage_labels=[_STAGE_LABELS.get(n, n.title()) for n in stage_names],
+        array_qs="" if array_name == "core" else f"&array={array_name}",
         array_id=array_id,
         array_name=array_name,
         available_arrays=available_arrays,
         north_rows=north_rows,
         south_rows=south_rows,
         east_columns=east_columns,
-        selected_antenna=selected_antenna,
-        selected_position=selected_position,
-        snap_info=snap_info,
-        search_antenna=search_antenna,
-        search_grid=search_grid,
-        search_kernel=search_kernel,
-        format_snap_port=format_snap_port,
+        selected=selected,
+        searched=searched,
+        search_text=request.args.get("q", "").strip()
+        or search_antenna or search_grid or search_kernel,
     )
 
 

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>CAsMan - Antenna Grid Positions</title>
-    
+
     <style>
         @font-face {
             font-family: 'National Park';
@@ -18,445 +18,371 @@
             font-weight: bold;
             font-style: normal;
         }
-        
+
+        /* Colours. --scan / --frag carry the chain bars; the --fill-* tints
+           are the cell backgrounds (which chains are complete). */
         body {
+            --bg: #f0f0f5;
+            --surface: #ffffff;
+            --ink: #222222;
+            --muted: #85858f;
+            --line: #c9c9d1;
+            --head: #e4e4ea;
+            --scan: #257de0;
+            --frag: #b86e00;
+            --track: rgba(0, 0, 0, 0.13);
+            --selected: #FF4500;
+            --fill-low: #fde6e6;
+            --fill-most: #fff4c2;
+            --fill-p1: #dcf2dd;
+            --fill-both: #dbe9ff;
+
             font-family: 'National Park', sans-serif;
             margin: 0;
-            padding: 20px;
+            background: var(--bg);
+            color: var(--ink);
             transition: background-color 0.3s, color 0.3s;
         }
-        
-        @media (max-width: 768px) {
-            body {
-                padding: 10px;
-            }
-        }
-        
         body.dark-mode {
-            background: #000;
-            color: #fff;
+            --bg: #000000;
+            --surface: #151515;
+            --ink: #f0f0f5;
+            --muted: #8d8d96;
+            --line: #4a4a52;
+            --head: #26262b;
+            --scan: #338ced;
+            --frag: #d28e05;
+            --track: rgba(255, 255, 255, 0.2);
+            --fill-low: #3b1717;
+            --fill-most: #3a3110;
+            --fill-p1: #12301a;
+            --fill-both: #12263f;
         }
-        
-        body.dark-mode input {
-            border-color: #fff;
-            background: #000;
-            color: #fff;
-        }
-        
-        body.dark-mode button {
-            border-color: #fff;
-            background: #000;
-            color: #fff;
-        }
-        
-        body.dark-mode button:hover {
-            background: #fff;
-            color: #000;
-        }
-        
-        body.dark-mode .grid-cell {
-            border-color: #666;
-            background: #111;
-        }
-        
-        body.dark-mode .grid-cell.assigned {
-            background: #222;
-            border-color: #fff;
-        }
-        
-        body.dark-mode .grid-cell.selected {
-            background: #0a0;
-            color: #000;
-            border-color: #0f0;
-        }
-        
-        body.dark-mode .info-panel {
-            border-color: #fff;
-            background: #111;
-        }
-        
-        .toolbar {
+        * { box-sizing: border-box; }
+
+        /* ---- toolbar (same as the Chains and SNAP Ports pages) ---- */
+        .fixed-toolbar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 1000;
             display: flex;
             justify-content: space-between;
             align-items: center;
-            margin-bottom: 20px;
-            padding: 10px;
+            padding: 15px 20px;
+            border-bottom: 2px solid currentColor;
+            background: rgba(240, 240, 245, 0.95);
+            backdrop-filter: blur(10px);
         }
-        
+        body.dark-mode .fixed-toolbar { background: rgba(0, 0, 0, 0.95); }
+        .toolbar-spacer { height: 70px; }
         .home-button {
-            padding: 10px 20px;
-            border: 2px solid #333;
-            border-radius: 8px;
-            background: white;
-            color: #333;
-            text-decoration: none;
-            font-weight: bold;
-            transition: all 0.3s;
-        }
-        
-        .home-button:hover {
-            background: #333;
-            color: white;
-        }
-        
-        .theme-toggle {
+            padding: 10px 15px;
             cursor: pointer;
-            padding: 10px;
-            border: 2px solid #333;
+            border: 2px solid currentColor;
+            background: transparent;
+            text-decoration: none;
+            color: inherit;
+            font-size: 14px;
+            font-family: 'National Park', sans-serif;
+            transition: all 0.2s;
             border-radius: 8px;
-            background: white;
-            transition: all 0.3s;
         }
-        
-        .theme-toggle:hover {
-            background: #f0f0f0;
-        }
-        
-        body.dark-mode .home-button {
-            border-color: #fff;
-            background: #000;
-            color: #fff;
-        }
-        
-        body.dark-mode .home-button:hover {
-            background: #fff;
-            color: #000;
-        }
-        
-        body.dark-mode .theme-toggle {
-            border-color: #fff;
-            background: #000;
-        }
-        
-        body.dark-mode .theme-toggle:hover {
-            background: #222;
-        }
-        
-        .moon { display: block; }
+        .home-button:hover { background: #333; color: #f0f0f5; }
+        body.dark-mode .home-button:hover { background: #f0f0f5; color: #333; }
+        .dark-mode-toggle { cursor: pointer; font-size: 24px; padding: 10px; }
         .sun { display: none; }
+        .moon { display: inline; }
+        body.dark-mode .sun { display: inline; }
         body.dark-mode .moon { display: none; }
-        body.dark-mode .sun { display: block; }
-        
+        #arraySelector {
+            padding: 7px 9px;
+            border: 1.5px solid var(--ink);
+            border-radius: 5px;
+            background: var(--surface);
+            color: var(--ink);
+            font: 14px 'National Park', sans-serif;
+        }
+
         h1 {
             text-align: center;
             font-family: 'National Park Bold', sans-serif;
-            margin: 20px 0;
+            font-size: 26px;
+            margin: 26px 0 12px;
         }
-        
-        .search-section {
-            max-width: 800px;
-            margin: 0 auto 30px;
-            padding: 20px;
-            border: 2px solid #333;
-            border-radius: 10px;
-        }
-        
-        body.dark-mode .search-section {
-            border-color: #fff;
-        }
-        
+
+        /* ---- search ---- */
         .search-form {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 20px;
-            margin-bottom: 15px;
-        }
-        
-        @media (max-width: 768px) {
-            .search-form {
-                grid-template-columns: 1fr;
-            }
-        }
-        
-        .search-group {
             display: flex;
-            flex-direction: column;
-        }
-        
-        .search-group label {
-            font-weight: bold;
-            margin-bottom: 5px;
-        }
-        
-        .search-group input {
-            padding: 10px;
-            font-size: 16px;
-            border: 2px solid #333;
-            border-radius: 5px;
-            font-family: 'National Park', sans-serif;
-            width: 100%;
-            box-sizing: border-box;
-        }
-        
-        .search-buttons {
-            grid-column: 1 / -1;
-            display: flex;
-            gap: 10px;
+            gap: 8px;
+            align-items: center;
+            justify-content: center;
             flex-wrap: wrap;
+            margin: 0 16px 12px;
         }
-        
-        @media (max-width: 480px) {
-            .search-buttons {
-                flex-direction: column;
-            }
-            
-            .search-buttons button {
-                width: 100%;
-            }
-        }
-        
-        .search-buttons button {
-            flex: 1;
-            padding: 12px;
-            font-size: 16px;
-            font-weight: bold;
-            border: 2px solid #333;
+        .search-form input {
+            padding: 7px 9px;
+            font: 14px 'National Park', sans-serif;
+            border: 1.5px solid var(--ink);
             border-radius: 5px;
-            background: white;
-            cursor: pointer;
-            transition: all 0.3s;
-            font-family: 'National Park', sans-serif;
-        }
-        
-        .search-buttons button:hover {
-            background: #333;
-            color: white;
-        }
-        
-        body.dark-mode .search-buttons button:hover {
-            background: #fff;
-            color: #000;
-        }
-        
-        .grid-container {
+            background: var(--surface);
+            color: var(--ink);
+            width: 460px;
             max-width: 100%;
-            overflow-x: auto;
-            margin: 20px auto;
-            padding: 20px;
         }
-        
-        @media (max-width: 768px) {
-            .grid-container {
-                margin: 10px 0;
-                padding: 0;
-                overflow-x: scroll;
-                -webkit-overflow-scrolling: touch;
-            }
-        }
-        
-        .grid-table {
-            border-collapse: collapse;
-            margin: 0 auto;
-            background: white;
-        }
-        
-        body.dark-mode .grid-table {
-            background: #000;
-        }
-        
-        .grid-cell {
-            width: 120px;
-            height: 80px;
-            border: 1px solid #999;
-            text-align: center;
-            vertical-align: middle;
-            padding: 5px;
-            font-size: 14px;
-            background: #fafafa;
-            transition: all 0.3s;
-        }
-        
-        @media (max-width: 768px) {
-            .grid-cell {
-                width: 80px;
-                height: 60px;
-                font-size: 10px;
-                padding: 2px;
-            }
-            
-            .grid-cell.row-label {
-                width: 50px;
-            }
-        }
-        
-        .grid-cell.row-label {
-            width: 80px;
-            font-weight: bold;
-            background: #e0e0e0;
-        }
-        
-        body.dark-mode .grid-cell.row-label {
-            background: #222;
-        }
-        
-        .grid-cell.col-header {
-            height: 40px;
-            font-weight: bold;
-            background: #e0e0e0;
-        }
-        
-        body.dark-mode .grid-cell.col-header {
-            background: #222;
-        }
-        
-        .grid-cell.assigned {
-            background: #e8f5e9;
-            border-color: #333;
-            font-weight: bold;
+        .search-form button, .search-form .clear-link {
+            padding: 7px 16px;
+            font: bold 14px 'National Park', sans-serif;
+            border: 2px solid var(--ink);
+            border-radius: 6px;
+            background: transparent;
+            color: var(--ink);
             cursor: pointer;
+            text-decoration: none;
         }
-        
-        .grid-cell.assigned:hover {
-            background: #c8e6c9;
-            transform: scale(1.05);
+        .search-form button:hover, .search-form .clear-link:hover { background: var(--ink); color: var(--bg); }
+
+        /* ---- page layout: grid on the left, details on the right ---- */
+        .page {
+            display: grid;
+            grid-template-columns: max-content minmax(360px, 560px);
+            gap: 28px;
+            justify-content: center;
+            align-items: start;
+            padding: 0 20px 20px;
         }
-        
-        body.dark-mode .grid-cell.assigned:hover {
-            background: #333;
+
+        /* ---- legend ---- */
+        .legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px 14px;
+            align-items: center;
+            font-size: 12px;
+            margin: 0 0 8px;
+            max-width: 760px;
         }
-        
-        .grid-cell.selected {
-            background: #4caf50;
-            color: white;
-            border: 3px solid #2e7d32;
-            font-weight: bold;
-            transform: scale(1.1);
-            box-shadow: 0 0 15px rgba(76, 175, 80, 0.7);
+        .legend .swatch {
+            display: inline-block;
+            width: 12px;
+            height: 7px;
+            border-radius: 1px;
+            margin-right: 5px;
+            vertical-align: middle;
         }
-        
-        .info-panel {
-            max-width: 800px;
-            margin: 30px auto;
-            padding: 20px;
-            border: 2px solid #333;
-            border-radius: 10px;
-            background: #f9f9f9;
+        .legend .swatch.on { background: var(--scan); }
+        .legend .swatch.frag { background: var(--frag); }
+        .legend .swatch.off { background: var(--track); }
+        .legend .tint {
+            display: inline-block;
+            width: 16px;
+            height: 11px;
+            border: 1px solid var(--line);
+            margin-right: 5px;
+            vertical-align: middle;
         }
-        
-        body.dark-mode .info-panel {
-            background: #111;
-            border-color: #fff;
+        .legend .tint.low { background: var(--fill-low); }
+        .legend .tint.most { background: var(--fill-most); }
+        .legend .tint.p1 { background: var(--fill-p1); }
+        .legend .tint.both { background: var(--fill-both); }
+
+        /* ---- the grid ---- */
+        .grid-table { border-collapse: collapse; background: var(--surface); }
+        .grid-table th, .grid-table td { border: 1px solid var(--line); padding: 0; }
+        .grid-table th {
+            font: bold 10px 'Courier New', monospace;
+            background: var(--head);
+            padding: 0 7px;
+            height: 19px;
+            white-space: nowrap;
         }
-        
-        .info-panel h2 {
-            margin-top: 0;
-            font-family: 'National Park Bold', sans-serif;
-        }
-        
-        .info-panel p {
-            margin: 10px 0;
-        }
-        
-        .info-panel strong {
-            font-weight: bold;
-        }
-        
-        .chain-section {
-            margin-top: 20px;
-            padding: 15px;
-            border: 1px solid #ddd;
-            border-radius: 5px;
-            background: #fff;
-        }
-        
-        body.dark-mode .chain-section {
-            background: #000;
-            border-color: #666;
-        }
-        
-        .chain-section h3 {
-            margin-top: 0;
-            color: #666;
-        }
-        
-        body.dark-mode .chain-section h3 {
-            color: #aaa;
-        }
-        
-        .chain-list {
-            list-style: none;
-            padding: 0;
-            margin: 10px 0;
-        }
-        
-        .chain-list li {
-            padding: 5px 0;
-            border-bottom: 1px solid #eee;
-        }
-        
-        .chain-list li a {
+        .grid-table th .short { display: none; }
+        .cell {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            height: 19px;
+            padding: 0 6px;
+            font: 11px 'Courier New', monospace;
+            white-space: nowrap;
             color: inherit;
             text-decoration: none;
+        }
+        .cell .short { display: none; }
+        .cell .muted { color: var(--muted); }
+        td.empty .cell { justify-content: center; }
+        td.has-fragments .cell { justify-content: space-between; }
+        td.fill-low { background: var(--fill-low); }
+        td.fill-most { background: var(--fill-most); }
+        td.fill-p1 { background: var(--fill-p1); }
+        td.fill-both { background: var(--fill-both); }
+        /* Hover: a soft shade of the cell's own colour, no outline */
+        .grid-table td:hover { filter: brightness(0.93); }
+        body.dark-mode .grid-table td:hover { filter: brightness(1.35); }
+        td.selected { outline: 2.5px solid var(--selected); outline-offset: -2px; }
+
+        /* Two bars per cell: P1 on top, P2 below; one step per part type. */
+        .meters { display: inline-flex; flex-direction: column; gap: 2px; }
+        .meter { display: flex; gap: 2px; }
+        .meter i { display: block; width: 7px; height: 5px; border-radius: 1px; background: var(--track); }
+        .meter i.on { background: var(--scan); }
+        .meter i.frag { background: var(--frag); }
+
+        /* ---- detail panel ---- */
+        .detail {
+            background: var(--surface);
+            border: 2px solid var(--ink);
+            border-radius: 12px;
+            padding: 16px 18px;
+            position: sticky;
+            top: 82px;
+            max-height: calc(100vh - 94px);
+            overflow-y: auto;
+        }
+        .detail .grab, .detail .close { display: none; }
+        .detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+        .detail-code { font-family: 'National Park Bold', sans-serif; font-size: 24px; letter-spacing: 0.03em; }
+        .detail-sub { font-size: 14px; margin-top: 2px; }
+        .detail-meta { font: 12px 'Courier New', monospace; color: var(--muted); margin: 8px 0 4px; }
+        .detail-notes { font-size: 13px; margin: 4px 0; }
+        .detail-actions { display: flex; gap: 6px; align-items: center; }
+        .detail .button {
+            border: 1.5px solid var(--ink);
+            border-radius: 6px;
+            padding: 6px 10px;
+            font-size: 12px;
+            white-space: nowrap;
+            color: var(--ink);
+            text-decoration: none;
+        }
+        .detail .button:hover { background: var(--ink); color: var(--bg); }
+        .detail .hint { color: var(--muted); font-style: italic; text-align: center; margin: 10px 0; }
+
+        table.chain { border-collapse: separate; border-spacing: 0 6px; width: 100%; margin-top: 8px; }
+        table.chain th {
+            font: bold 12px 'National Park', sans-serif;
+            text-align: left;
+            padding: 0 10px 0 0;
+            white-space: nowrap;
+            vertical-align: middle;
+            color: var(--muted);
+        }
+        table.chain thead th {
+            font-family: 'National Park Bold', sans-serif;
+            font-size: 15px;
+            color: var(--ink);
+            padding: 0 0 0 10px;
+        }
+        table.chain td { padding: 0 0 0 10px; width: 44%; vertical-align: middle; }
+        .slot {
+            border: 2px solid var(--ink);
+            border-radius: 10px;
+            padding: 5px 9px;
+            display: flex;
+            flex-direction: column;
+            gap: 1px;
+        }
+        .slot .part {
+            font-family: 'National Park Bold', sans-serif;
+            font-size: 14px;
+            letter-spacing: 0.03em;
+            color: inherit;
+            text-decoration: none;
+        }
+        .slot .part:hover { text-decoration: underline; }
+        .slot .time, .slot .note { font: 10.5px 'Courier New', monospace; color: var(--muted); }
+        /* Placed by the position its coax cable number implies; not scanned
+           onto this antenna's chain. */
+        .slot.fragment { border-style: dashed; border-color: var(--frag); color: var(--frag); }
+        .slot.fragment .time, .slot.fragment .note { color: var(--frag); }
+        .slot-empty {
             display: block;
-            padding: 5px;
-            border-radius: 3px;
-            transition: all 0.2s;
-        }
-        
-        .chain-list li a:hover {
-            background: #f0f0f0;
-            transform: translateX(5px);
-        }
-        
-        body.dark-mode .chain-list li a:hover {
-            background: #2a2a2a;
-        }
-        
-        body.dark-mode .chain-list li {
-            border-bottom-color: #333;
-        }
-        
-        .chain-arrow {
-            font-size: 20px;
-            color: #666;
-            margin: 5px 0;
-            text-align: center;
-        }
-        
-        .no-selection {
-            text-align: center;
-            color: #666;
+            border: 1.5px dashed var(--line);
+            border-radius: 10px;
+            padding: 8px 9px;
+            font-size: 11px;
+            color: var(--muted);
             font-style: italic;
         }
-        
-        body.dark-mode .no-selection {
-            color: #aaa;
+
+        .version-footer { text-align: center; margin-top: 30px; padding: 20px; font-size: 12px; opacity: 0.5; }
+
+        /* ---- tablet and phone: details become a sheet over the grid ---- */
+        @media (max-width: 1099px) {
+            .page { grid-template-columns: minmax(0, max-content); padding: 0 8px 20px; }
+            .detail.is-empty { position: static; max-height: none; border-width: 1.5px; padding: 8px 12px; }
+            .detail.has-selection {
+                position: fixed;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                top: auto;
+                max-height: 62vh;
+                border: 0;
+                border-top: 2px solid var(--ink);
+                border-radius: 16px 16px 0 0;
+                padding: 8px 12px 12px;
+                box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.3);
+                z-index: 20;
+            }
+            .detail.has-selection .grab { display: block; width: 42px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 6px; }
+            .detail.has-selection .close { display: inline-block; }
         }
-        
-        .version-footer {
-            text-align: center;
-            margin-top: 60px;
-            padding: 20px;
-            font-size: 12px;
-            opacity: 0.5;
+
+        /* ---- phone: every row on one screen ---- */
+        @media (max-width: 699px) {
+            .fixed-toolbar { padding: 7px 8px; }
+            .toolbar-spacer { height: 46px; }
+            .home-button { padding: 5px 8px; font-size: 12px; border-width: 1.5px; white-space: nowrap; }
+            .dark-mode-toggle { padding: 2px 4px; display: flex; }
+            #arraySelector { padding: 5px 6px; font-size: 12px; }
+            h1 { font-size: 17px; margin: 7px 0 6px; }
+            .search-form { flex-wrap: nowrap; gap: 5px; margin: 0 8px 6px; }
+            .search-form input { flex: 1; width: auto; min-width: 0; padding: 5px 8px; font-size: 13px; }
+            .search-form button, .search-form .clear-link { padding: 5px 9px; font-size: 12px; border-width: 1.5px; }
+            .page { grid-template-columns: minmax(0, 1fr); padding: 0 0 20px; }
+            .legend { font-size: 9.5px; gap: 3px 8px; margin: 0 8px 4px; }
+            .legend .swatch { width: 9px; height: 6px; margin-right: 3px; }
+            .legend .tint { width: 12px; height: 9px; margin-right: 3px; }
+            .grid-table { width: 100%; }
+            .grid-table th { font-size: 8.5px; padding: 0 3px; height: 14px; }
+            .grid-table th .full, .cell .full { display: none; }
+            .grid-table th .short, .cell .short { display: inline; }
+            .cell { height: 14px; padding: 0 4px; font-size: 9.5px; gap: 3px; }
+            .meters { gap: 1px; }
+            .meter { gap: 1px; }
+            .meter i { width: 4px; height: 4px; }
+            .detail-code { font-size: 19px; }
+            .detail-sub { font-size: 12px; }
+            .detail-meta { font-size: 9.5px; margin: 4px 0; }
+            table.chain { border-spacing: 0 4px; margin-top: 2px; }
+            table.chain th { font-size: 10.5px; padding-right: 4px; }
+            table.chain td { padding-left: 6px; }
+            .slot { padding: 3px 7px; border-width: 1.5px; border-radius: 8px; }
+            .slot .part { font-size: 12px; }
+            .slot .time, .slot .note { font-size: 8.5px; }
+            .slot-empty { padding: 5px 7px; font-size: 9.5px; border-radius: 8px; }
+            .detail .button { font-size: 10.5px; padding: 4px 8px; }
         }
     </style>
 </head>
 <body>
-    <div class="toolbar">
-        <a href="/" class="home-button">← Home</a>
-        <div style="display: flex; gap: 10px; margin-left: 10px;">
-            {% if available_arrays %}
-            <select id="arraySelector" onchange="changeArray()" style="padding: 10px 15px; font-size: 14px; border: 2px solid #333; border-radius: 5px; font-family: 'National Park', sans-serif;">
-                {% for arr_name, arr_config in available_arrays.items() %}
-                <option value="{{ arr_name }}" {% if arr_name == array_name %}selected{% endif %}>
-                    {{ arr_name | capitalize }} ({{ arr_config.get('array_id', '?') }})
-                </option>
-                {% endfor %}
-            </select>
-            {% endif %}
-            <a href="/visualize/chains" class="home-button">Chains</a>
-            <a href="/visualize/snap-ports" class="home-button">SNAP Ports</a>
-        </div>
-        <div class="theme-toggle" onclick="toggleTheme()">
+    <div class="fixed-toolbar">
+        <a href="/" class="home-button" title="Home">← Home</a>
+        <a href="/visualize/grid" class="home-button" title="Antenna Grid" style="margin-left: 10px;">Core Grid</a>
+        <a href="/visualize/chains" class="home-button" title="Analog Chains" style="margin-left: 10px;">Chains</a>
+        <a href="/visualize/snap-ports" class="home-button" title="SNAP Ports" style="margin-left: 10px;">SNAP Ports</a>
+        <div class="dark-mode-toggle" onclick="toggleTheme()" title="Toggle dark/light mode">
             <svg class="moon" xmlns="http://www.w3.org/2000/svg" width="24" height="24"
                 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                stroke-linecap="round" stroke-linejoin="round">
+                stroke-linecap="round" stroke-linejoin="round" class="feather feather-moon">
                 <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"></path>
             </svg>
             <svg class="sun" xmlns="http://www.w3.org/2000/svg" width="24" height="24"
                 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                stroke-linecap="round" stroke-linejoin="round">
+                stroke-linecap="round" stroke-linejoin="round" class="feather feather-sun">
                 <circle cx="12" cy="12" r="5"></circle>
                 <line x1="12" y1="1" x2="12" y2="3"></line>
                 <line x1="12" y1="21" x2="12" y2="23"></line>
@@ -469,203 +395,163 @@
             </svg>
         </div>
     </div>
-    
-    <h1>Antenna Grid Positions - {{ array_id }} Array</h1>
-    
-    <div class="search-section">
-        <h2>Search Grid</h2>
-        <form method="GET" action="/visualize/grid" class="search-form">
-            <div class="search-group">
-                <label for="antenna-search">Antenna Number:</label>
-                <input type="text" id="antenna-search" name="antenna" 
-                       placeholder="e.g., ANT00001" 
-                       value="{{ search_antenna }}">
+    <div class="toolbar-spacer"></div>
+
+    <h1>Antenna Grid &ndash; {{ array_id }} Array</h1>
+
+    {# One box for all three kinds of search, so two values can never disagree #}
+    <form method="GET" action="/visualize/grid" class="search-form">
+        {% if array_name != 'core' %}<input type="hidden" name="array" value="{{ array_name }}">{% endif %}
+        {% if available_arrays | length > 1 %}
+        <select id="arraySelector" onchange="changeArray()" aria-label="Array">
+            {% for arr_name, arr_config in available_arrays.items() %}
+            <option value="{{ arr_name }}" {% if arr_name == array_name %}selected{% endif %}>{{ arr_name | capitalize }} ({{ arr_config.get('array_id', '?') }})</option>
+            {% endfor %}
+        </select>
+        {% endif %}
+        <input type="text" name="q" value="{{ search_text }}" aria-label="Search"
+               placeholder="Antenna (ANT00009), grid code (N21E1) or kernel index (0-255)">
+        <button type="submit">Search</button>
+        <a class="clear-link" href="/visualize/grid{% if array_name != 'core' %}?array={{ array_name }}{% endif %}">Clear</a>
+    </form>
+
+    <div class="page">
+        <div class="grid-side">
+            <div class="legend">
+                <span>
+                    <span class="meters" style="vertical-align: middle; margin-right: 5px;">
+                        <span class="meter"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span>
+                        <span class="meter"><i class="on"></i><i class="frag"></i><i class="frag"></i><i></i><i></i></span>
+                    </span>
+                    Top bar P1, bottom bar P2. Steps: {{ stage_labels | join(' › ') }}
+                </span>
+                <span><span class="swatch on"></span>scanned</span>
+                <span><span class="swatch frag"></span>placed by cable number</span>
+                <span><span class="swatch off"></span>not scanned</span>
+                <span><span class="tint both"></span>P1 and P2 complete</span>
+                <span><span class="tint p1"></span>P1 complete</span>
+                <span><span class="tint most"></span>more than half scanned</span>
+                <span><span class="tint low"></span>half or less scanned</span>
             </div>
-            <div class="search-group">
-                <label for="grid-search">Grid Code:</label>
-                <input type="text" id="grid-search" name="grid" 
-                       placeholder="e.g., CN002E03" 
-                       value="{{ search_grid }}">
-            </div>
-            <div class="search-group">
-                <label for="kernel-search">Kernel Index:</label>
-                <input type="text" id="kernel-search" name="kernel" 
-                       placeholder="e.g., 0-255" 
-                       value="{{ search_kernel }}">
-            </div>
-            <div class="search-buttons">
-                <button type="submit">Search</button>
-                <button type="button" onclick="window.location.href='/visualize/grid'">Clear</button>
-            </div>
-        </form>
-    </div>
-    
-    <div class="grid-container">
-        <table class="grid-table">
-            <thead>
-                <tr>
-                    <th class="grid-cell col-header">Row</th>
-                    {% for col in range(1, east_columns + 1) %}
-                    <th class="grid-cell col-header">E{{ "%02d" | format(col) }}</th>
+
+            <table class="grid-table">
+                <thead>
+                    <tr>
+                        <th></th>
+                        {% for col in range(1, east_columns + 1) %}
+                        <th>E{{ "%02d" | format(col) }}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in grid_data %}
+                    <tr>
+                        <th><span class="full">{{ row.label }}</span><span class="short">{{ row.label[0] }}{{ row.label[2:] }}</span></th>
+                        {% for cell in row.cells %}
+                        <td class="{% if cell.selected %}selected {% endif %}{% if cell.fill %}fill-{{ cell.fill }} {% endif %}{% if not cell.antenna %}empty {% endif %}{% if not cell.antenna and cell.status %}has-fragments{% endif %}">
+                            <a class="cell" href="/visualize/grid?grid={{ cell.grid_code }}{{ array_qs }}" title="{{ cell.tooltip }}">
+                                {% if cell.antenna %}<span class="full">{{ cell.antenna }}</span><span class="short">{{ cell.antenna_short }}</span>{% else %}<span class="muted">&mdash;</span>{% endif %}
+                                {% if cell.status %}<span class="meters">{% for pol in ('P1', 'P2') %}<span class="meter">{% for state in cell.status[pol].stages %}<i class="{{ state }}"></i>{% endfor %}</span>{% endfor %}</span>{% endif %}
+                            </a>
+                        </td>
+                        {% endfor %}
+                    </tr>
                     {% endfor %}
-                </tr>
-            </thead>
-            <tbody>
-                {% for row in grid_data %}
-                <tr>
-                    <td class="grid-cell row-label">{{ row.label }}</td>
-                    {% for cell in row.cells %}
-                    <td class="grid-cell 
-                        {% if cell.antenna %}assigned{% endif %}
-                        {% if selected_antenna and cell.antenna == selected_antenna %}selected{% endif %}"
-                        {% if cell.antenna %}
-                        onclick="searchByAntenna('{{ cell.antenna }}')"
-                        title="{{ cell.antenna }} | {{ cell.grid_code }}{% if cell.kernel_index is not none %} | Kernel: {{ cell.kernel_index }}{% endif %}"
-                        {% else %}
-                        title="{{ cell.grid_code }}{% if cell.kernel_index is not none %} | Kernel: {{ cell.kernel_index }}{% else %} | Not mapped{% endif %}"
-                        {% endif %}>
-                        {% if cell.antenna %}
-                            {{ cell.antenna }}
-                        {% else %}
-                            —
+                </tbody>
+            </table>
+        </div>
+
+        {% if selected %}
+        <div class="detail has-selection">
+            <div class="grab"></div>
+            <div class="detail-head">
+                <div>
+                    <div class="detail-code">{{ selected.grid_code or 'No position' }}</div>
+                    <div class="detail-sub">
+                        {{ selected.antenna or 'No antenna assigned' }}
+                        {% if selected.grid_code %}
+                        &middot; {% if selected.kernel_index is not none %}kernel index {{ selected.kernel_index }}{% else %}not kernel-mapped{% endif %}
                         {% endif %}
-                    </td>
+                    </div>
+                </div>
+                <div class="detail-actions">
+                    <a class="button" href="/visualize/chains?part={{ selected.chains_link }}">Open in Chains</a>
+                    <a class="button close" href="/visualize/grid{% if array_name != 'core' %}?array={{ array_name }}{% endif %}" title="Close">&times;</a>
+                </div>
+            </div>
+            {% if selected.assigned_at or selected.coordinates %}
+            <div class="detail-meta">
+                {% if selected.assigned_at %}Assigned {{ selected.assigned_at[:16] | replace('T', ' ') }}{% endif %}
+                {% if selected.assigned_at and selected.coordinates %}&middot;{% endif %}
+                {% if selected.coordinates %}{{ "%.6f" | format(selected.coordinates.latitude) }}&deg;, {{ "%.6f" | format(selected.coordinates.longitude) }}&deg;, {{ "%.1f" | format(selected.coordinates.height) }} m{% endif %}
+            </div>
+            {% endif %}
+            {% if selected.notes %}<div class="detail-notes"><strong>Notes:</strong> {{ selected.notes }}</div>{% endif %}
+
+            <table class="chain">
+                <thead><tr><th></th><th>P1</th><th>P2</th></tr></thead>
+                <tbody>
+                    {% for row in selected.rows %}
+                    <tr>
+                        <th>{{ row.label }}</th>
+                        {% for pol in ('P1', 'P2') %}
+                        {% set slot = row[pol] %}
+                        <td>
+                            {% if slot %}
+                            <div class="slot{% if slot.fragment %} fragment{% endif %}">
+                                <a class="part" href="/scanner?part={{ slot.part }}&action=history" title="View history for {{ slot.part }}">{{ slot.part }}</a>
+                                {% if slot.time %}<span class="time">{{ slot.time }}</span>{% endif %}
+                                {% if slot.fragment %}<span class="note">placed by cable number</span>{% endif %}
+                                {% if slot.board %}
+                                <span class="time">chassis {{ slot.board.chassis }} &middot; board {{ slot.board.slot }} &middot; ADC {{ slot.board.port }}</span>
+                                {% if slot.board.serial_number %}
+                                <span class="time">F-engine ID {{ slot.board.feng_id }} &middot; packet index {{ slot.board.packet_index }}</span>
+                                <span class="time">IP {{ slot.board.ip_address }}</span>
+                                <span class="time">MAC {{ slot.board.mac_address }}</span>
+                                <span class="time">board serial {{ slot.board.serial_number }}</span>
+                                {% endif %}
+                                {% endif %}
+                            </div>
+                            {% else %}
+                            <span class="slot-empty">not scanned</span>
+                            {% endif %}
+                        </td>
+                        {% endfor %}
+                    </tr>
                     {% endfor %}
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-    
-    {% if selected_antenna and selected_position %}
-    <div class="info-panel">
-        <h2>Selected Antenna: {{ selected_antenna }}</h2>
-        <p><strong>Grid Position:</strong> {{ selected_position.grid_code }}</p>
-        {% if selected_position.kernel_index is not none %}
-        <p><strong>Kernel Index:</strong> {{ selected_position.kernel_index }}</p>
+                </tbody>
+            </table>
+        </div>
         {% else %}
-        <p><strong>Kernel Index:</strong> <em>Not mapped</em></p>
-        {% endif %}
-        <p><strong>Assigned:</strong> {{ selected_position.assigned_at }}</p>
-        {% if selected_position.notes %}
-        <p><strong>Notes:</strong> {{ selected_position.notes }}</p>
-        {% endif %}
-        
-        {% if selected_position.latitude or selected_position.longitude %}
-        <div style="margin-top: 15px; padding-top: 15px; border-top: 1px solid #ddd;">
-            <h3 style="margin-top: 0; font-size: 16px;">Geographic Coordinates</h3>
-            {% if selected_position.latitude %}
-            <p><strong>Latitude:</strong> {{ "%.6f"|format(selected_position.latitude) }}°</p>
-            {% endif %}
-            {% if selected_position.longitude %}
-            <p><strong>Longitude:</strong> {{ "%.6f"|format(selected_position.longitude) }}°</p>
-            {% endif %}
-            {% if selected_position.height %}
-            <p><strong>Height:</strong> {{ "%.2f"|format(selected_position.height) }} m</p>
-            {% endif %}
-            {% if selected_position.coordinate_system %}
-            <p><strong>System:</strong> {{ selected_position.coordinate_system }}</p>
-            {% endif %}
-        </div>
-        {% endif %}
-        
-        {% if snap_info %}
-        <div class="chain-section">
-            <h3>Polarization 1 (P1)</h3>
-            {% if snap_info.p1 %}
-            <p><strong>SNAP Port:</strong> {{ format_snap_port(snap_info.p1) }}</p>
-            {% if snap_info.p1.board_info %}
-            <p style="font-size: 0.9em; color: #666; margin-left: 20px;">
-                SN: {{ snap_info.p1.board_info.serial_number }}<br>
-                F-Engine ID: {{ snap_info.p1.board_info.feng_id }} | Packet Index: {{ snap_info.p1.board_info.packet_index }}<br>
-                MAC: {{ snap_info.p1.board_info.mac_address }}<br>
-                IP: {{ snap_info.p1.board_info.ip_address }}
-            </p>
-            {% endif %}
-            {% if snap_info.p1.chain %}
-            <div class="chain-arrow">↓</div>
-            <ul class="chain-list">
-                {% for part in snap_info.p1.chain %}
-                <li><a href="/scanner?part={{ part }}&action=history" title="View history for {{ part }}">{{ part }}</a></li>
-                {% endfor %}
-            </ul>
-            {% endif %}
+        <div class="detail is-empty">
+            {% if searched %}
+            <p class="hint">Nothing found for &ldquo;{{ search_text }}&rdquo;.</p>
             {% else %}
-            <p class="no-selection">No SNAP port found</p>
-            {% endif %}
-        </div>
-        
-        <div class="chain-section">
-            <h3>Polarization 2 (P2)</h3>
-            {% if snap_info.p2 %}
-            <p><strong>SNAP Port:</strong> {{ format_snap_port(snap_info.p2) }}</p>
-            {% if snap_info.p2.board_info %}
-            <p style="font-size: 0.9em; color: #666; margin-left: 20px;">
-                SN: {{ snap_info.p2.board_info.serial_number }}<br>
-                F-Engine ID: {{ snap_info.p2.board_info.feng_id }} | Packet Index: {{ snap_info.p2.board_info.packet_index }}<br>
-                MAC: {{ snap_info.p2.board_info.mac_address }}<br>
-                IP: {{ snap_info.p2.board_info.ip_address }}
-            </p>
-            {% endif %}
-            {% if snap_info.p2.chain %}
-            <div class="chain-arrow">↓</div>
-            <ul class="chain-list">
-                {% for part in snap_info.p2.chain %}
-                <li><a href="/scanner?part={{ part }}&action=history" title="View history for {{ part }}">{{ part }}</a></li>
-                {% endfor %}
-            </ul>
-            {% endif %}
-            {% else %}
-            <p class="no-selection">No SNAP port found</p>
+            <p class="hint">Select a position to see its antenna and both chains.</p>
             {% endif %}
         </div>
         {% endif %}
     </div>
-    {% elif search_antenna or search_grid %}
-    <div class="info-panel">
-        <p class="no-selection">No antenna found at the specified location.</p>
-    </div>
-    {% else %}
-    <div class="info-panel">
-        <p class="no-selection">Search for an antenna or grid position to view details.</p>
-        <p style="margin-top: 15px; text-align: center;">
-            <strong>Grid Layout:</strong> {{ north_rows + south_rows + 1 }} rows × {{ east_columns }} columns
-        </p>
-        <p style="text-align: center;">
-            <strong>Format:</strong> {{ array_id }}[N/C/S][000-999]E[01-99]
-        </p>
-    </div>
-    {% endif %}
-    
+
     <script>
-        // Array selector
         function changeArray() {
             const selector = document.getElementById('arraySelector');
-            const selectedArray = selector.value;
-            window.location.href = `/visualize/grid?array=${encodeURIComponent(selectedArray)}`;
+            window.location.href = `/visualize/grid?array=${encodeURIComponent(selector.value)}`;
         }
-        
-        // Theme management
+
         function toggleTheme() {
             document.body.classList.toggle('dark-mode');
             const isDark = document.body.classList.contains('dark-mode');
             localStorage.setItem('theme', isDark ? 'dark' : 'light');
         }
-        
-        // Load saved theme
+
         window.addEventListener('DOMContentLoaded', () => {
-            const savedTheme = localStorage.getItem('theme');
-            if (savedTheme === 'dark') {
+            if (localStorage.getItem('theme') === 'dark') {
                 document.body.classList.add('dark-mode');
             }
         });
-        
-        // Search by antenna
-        function searchByAntenna(antenna) {
-            window.location.href = `/visualize/grid?antenna=${encodeURIComponent(antenna)}`;
-        }
     </script>
-    
+
     <div class="version-footer">
         CAsMan v{{ version }}
     </div>
