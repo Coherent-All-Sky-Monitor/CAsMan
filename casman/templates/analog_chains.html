@@ -35,7 +35,7 @@
       color: #f0f0f5;
     }
     .centered-container {
-      max-width: 1200px;
+      max-width: 1420px;
       margin: 0 auto;
       padding: 20px 12px 0 12px;
       display: flex;
@@ -119,13 +119,170 @@
     .connection-path {
       fill: none;
       stroke: currentColor;
-      stroke-width: 3;
+      stroke-width: 2.5;
       stroke-linecap: round;
       opacity: 0.9;
     }
     .connection-arrow {
       fill: currentColor;
       opacity: 0.9;
+    }
+    /* One block per antenna / grid position: a single antenna box with a
+       P1 half and a P2 half, and one fixed column per part type so the two
+       polarization chains line up. */
+    .diagram {
+      --col-w: 184px;
+      --arrow-gap: 30px;
+      --fragment: #b86e00;
+      overflow-x: auto;
+      align-items: flex-start;
+    }
+    body.dark-mode .diagram { --fragment: #ffb347; }
+    .chain.block {
+      margin: 6px 0;
+      padding: 0;
+      width: max-content;
+    }
+    .block-grid {
+      display: grid;
+      align-items: center;
+      justify-content: start;
+      position: relative;
+    }
+    .block-grid .box {
+      width: var(--col-w);
+      min-width: 0;
+      box-sizing: border-box;
+      margin: 5px 0 5px var(--arrow-gap);
+      padding: 6px 8px;
+      min-height: 0;
+    }
+    .block-grid .monospace,
+    .chain-container .monospace { font-size: 11px !important; }
+    .block-grid .national-park-bold { font-size: 1.05em; }
+    .ant-id, .pol-cell {
+      align-self: stretch;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      background-color: #ffffff;
+      border: 2px solid currentColor;
+      margin: 5px 0;
+      z-index: 2;
+    }
+    body.dark-mode .ant-id, body.dark-mode .pol-cell { background-color: #222; }
+    .ant-id {
+      width: 104px;
+      padding: 6px 8px;
+      border-right-width: 1px;
+      border-radius: 12px 0 0 12px;
+      gap: 4px;
+    }
+    .ant-id .grid-code {
+      font-family: 'Courier New', monospace;
+      font-size: 12px;
+      text-decoration: none;
+      color: inherit;
+    }
+    .ant-id a.grid-code:hover { text-decoration: underline; }
+    .ant-id .muted, .pol-cell.unconnected { opacity: 0.6; }
+    .ant-id .muted { font-size: 12px; font-style: italic; }
+    .pol-cell {
+      width: var(--col-w);
+      padding: 6px 8px;
+      border-left-width: 1px;
+    }
+    .pol-cell.first { border-top-right-radius: 12px; }
+    .pol-cell.last { border-bottom-right-radius: 12px; }
+    .pol-cell:not(.first) { margin-top: -7px; }  /* share the dividing line */
+    .ant-id.selected, .pol-cell.selected { color: #FF4500; border-color: #FF4500; }
+    /* Fragment: a chain with no antenna, placed by the grid position its coax
+       cable number implies. Still needs completing. */
+    .box.fragment {
+      border-style: dashed;
+      border-color: var(--fragment);
+      color: var(--fragment);
+    }
+    .box.fragment.selected { color: #FF4500; border-color: #FF4500; }
+    .connection-path.fragment {
+      stroke: var(--fragment);
+      stroke-dasharray: 6 5;
+    }
+    .connection-arrow.fragment { fill: var(--fragment); }
+    .pol-break { display: none; }
+
+    /* Medium screens: keep the aligned columns, just make them narrower */
+    @media (max-width: 1419px) {
+      .diagram { --col-w: 158px; --arrow-gap: 22px; }
+      .block-grid .monospace { font-size: 9.5px !important; }
+      .block-grid .box, .pol-cell { padding: 5px 6px; }
+      .ant-id { padding: 5px 4px; }
+      .ant-id .national-park-bold { font-size: 0.95em; }
+    }
+
+    /* Narrow screens (tablet, phone): columns no longer fit, so each
+       polarization becomes its own row of boxes that wraps onto new lines,
+       under a full-width antenna header. */
+    @media (max-width: 1219px) {
+      .diagram { --col-w: auto; --arrow-gap: 30px; overflow-x: visible; align-items: stretch; }
+      .chain.block { width: 100%; margin: 14px 0 30px 0; }
+      .block-grid { display: flex; flex-wrap: wrap; align-items: center; row-gap: 30px; }
+      .block-grid .monospace { font-size: 12px !important; }
+      .block-grid .box, .pol-cell {
+        width: auto;
+        min-width: fit-content;
+        max-width: 92vw;
+        padding: 7px 10px;
+        margin: 0 0 0 var(--arrow-gap);
+        align-self: auto;
+      }
+      .pol-cell, .pol-cell:not(.first) {
+        margin: 0;
+        border-width: 2px;
+        border-radius: 12px;
+      }
+      .ant-id {
+        flex: 0 0 100%;
+        width: auto;
+        flex-direction: row;
+        justify-content: flex-start;
+        gap: 14px;
+        margin: 0 0 -16px 0;
+        padding: 6px 12px;
+        border-width: 2px;
+        border-radius: 12px;
+        align-self: auto;
+      }
+      .pol-break { display: block; flex: 0 0 100%; height: 0; }
+    }
+    .diagram-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      align-items: center;
+      font-size: 13px;
+      margin: 14px 0 4px 0;
+      width: 100%;
+    }
+    .legend-swatch {
+      display: inline-block;
+      width: 26px;
+      height: 14px;
+      border: 2px solid currentColor;
+      border-radius: 4px;
+      vertical-align: middle;
+      margin-right: 6px;
+    }
+    .legend-swatch.fragment { border-style: dashed; border-color: var(--fragment); }
+    .legend-swatch.selected { border-color: #FF4500; }
+    .unplaced-heading {
+      width: 100%;
+      margin: 30px 0 0 0;
+      font-family: 'National Park Bold', 'National Park', sans-serif;
+      font-size: 1.1em;
     }
     .national-park-bold {
       font-family: 'National Park Bold', 'National Park', sans-serif;
@@ -195,6 +352,7 @@
     }
     .search-section {
       width: 100%;
+      box-sizing: border-box;
       padding: 15px;
       background: rgba(255, 255, 255, 0.05);
       border-radius: 8px;
@@ -222,12 +380,9 @@
       padding-top: 10px;
       border-top: 1px solid rgba(128, 128, 128, 0.3);
     }
-    .dropdown-section {
+    .refresh-row {
       display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 10px;
+      justify-content: flex-end;
     }
     input[type="text"], input[type="number"], select {
       border: 1px solid currentColor;
@@ -422,39 +577,61 @@
         </form>
       </div>
       
-      <!-- Original Dropdown (kept for convenience) -->
-      <div class="dropdown-section">
-        <form method="post" style="display: inline;">
-          <label for="part">Or Select from Dropdown:</label>
-          <select name="part" id="part">
-            <option value="">--Show all assembled Analog Chains--</option>
-            {% for part in parts %}
-              <option value="{{ part }}" {% if part == selected_part %}selected{% endif %}>
-                {{ part }}</option>
-            {% endfor %}
-          </select>
-          <input type="submit" value="Show Connections">
-        </form>
+      <div class="refresh-row">
         <button onclick="refreshData()">Refresh Data</button>
       </div>
     </div>
     <div class="diagram">
-      {% if chains %}
-        {% for chain in chains %}
-          <div class="chain" data-chain-index="{{ loop.index0 }}">
+      {% if blocks or unplaced_chains %}
+        <div class="diagram-legend">
+          <span><span class="legend-swatch"></span>Scanned connection</span>
+          <span><span class="legend-swatch fragment"></span>No antenna scanned &mdash; placed by cable number, needs completing</span>
+          {% if selected_part %}<span><span class="legend-swatch selected"></span>Search match: {{ selected_part }}</span>{% endif %}
+        </div>
+        {% for block in blocks %}
+          <div class="chain block">
             <svg class="connection-svg"></svg>
-            <div class="chain-container">
-              {% for part in chain %}
-                <div class="box {% if part == selected_part %}selected{% endif %}" 
-                     data-part-index="{{ loop.index0 }}" 
-                     {% if part in duplicates %}style="color: red; border-color: red;"{% endif %}
-                     title="Click to view history for {{ part }}">
-                  {{ format_display_data(part, connections, duplicates, snap_board_info) | safe }}
-                </div>
+            <div class="block-grid">
+              <div class="ant-id{% if block.selected %} selected{% endif %}" style="grid-column: 1; grid-row: 1 / span {{ block.total_rows }};">
+                {% if block.antenna %}<span class="national-park-bold">{{ block.antenna }}</span>{% else %}<span class="muted">no antenna</span>{% endif %}
+                {% if block.grid_code %}<a class="grid-code" href="/visualize/grid?grid={{ block.grid_code }}" title="Show {{ block.grid_code }} on the grid">{{ block.grid_code }}</a>{% else %}<span class="muted">no position</span>{% endif %}
+              </div>
+              {% for pol in block.pols %}
+                {% if not loop.first %}<div class="pol-break"></div>{% endif %}
+                <div class="pol-cell{% if loop.first %} first{% endif %}{% if loop.last %} last{% endif %}{% if pol.selected %} selected{% endif %}{% if not pol.connected %} unconnected{% endif %}"
+                     id="{{ pol.id }}"
+                     style="grid-column: 2; grid-row: {{ pol.row }} / span {{ pol.span }};{% if pol.part and pol.part in duplicates %} color: red; border-color: red;{% endif %}">{{ format_pol_cell(pol.part, pol.pol, connections, duplicates) | safe }}</div>
+                {% for cell in pol.cells %}
+                  <div class="box{% if cell.selected %} selected{% endif %}{% if cell.fragment %} fragment{% endif %}"
+                       id="{{ cell.id }}"
+                       {% if cell.from %}data-from="{{ cell.from }}"{% endif %}
+                       style="grid-column: {{ cell.col + 1 }}; grid-row: {{ cell.row }};{% if cell.part in duplicates %} color: red; border-color: red;{% endif %}"
+                       title="Click to view history for {{ cell.part }}">{{ format_display_data(cell.part, connections, duplicates, snap_board_info) | safe }}</div>
+                {% endfor %}
               {% endfor %}
             </div>
           </div>
         {% endfor %}
+        {% if unplaced_chains %}
+          <h2 class="unplaced-heading">Not placed (no antenna and no cable number to place them by)</h2>
+          {% for chain in unplaced_chains %}
+            {% set chain_index = loop.index0 %}
+            <div class="chain">
+              <svg class="connection-svg"></svg>
+              <div class="chain-container">
+                {% for part in chain %}
+                  <div class="box fragment{% if part == selected_part %} selected{% endif %}"
+                       id="u{{ chain_index }}-{{ loop.index0 }}"
+                       {% if not loop.first %}data-from="u{{ chain_index }}-{{ loop.index0 - 1 }}"{% endif %}
+                       {% if part in duplicates %}style="color: red; border-color: red;"{% endif %}
+                       title="Click to view history for {{ part }}">{{ format_display_data(part, connections, duplicates, snap_board_info) | safe }}</div>
+                {% endfor %}
+              </div>
+            </div>
+          {% endfor %}
+        {% endif %}
+      {% elif selected_part %}
+        <p>No connected chain, antenna or grid position matches &ldquo;{{ selected_part }}&rdquo;.</p>
       {% else %}
         <p>No records found in the assembled database.</p>
       {% endif %}
@@ -534,120 +711,88 @@
       document.getElementById('searchForm').submit();
     }
 
-    function createCurvedPath(startX, startY, endX, endY, containerWidth, containerHeight, isWrappedConnection = false) {
-      const dx = endX - startX;
-      const dy = endY - startY;
+    const ARROW_HEAD = 6;  // px the arrow head extends past the end of its line
 
-      // Determine if boxes are on different lines
-      const onDifferentLines = Math.abs(dy) > 30;
-
-      if (isWrappedConnection) {
-        // For wrapped connections, create a path from bottom of top box to top of bottom box
-        // The path should curve down and then across
-        const controlPoint1X = startX;
-        const controlPoint1Y = startY + 40; // Go down from bottom of box
-        const controlPoint2X = endX;
-        const controlPoint2Y = endY - 40; // Come up to top of box
-
-        return `M ${startX} ${startY} C ${controlPoint1X} ${controlPoint1Y}, ${controlPoint2X} ${controlPoint2Y}, ${endX} ${endY}`;
-      } else if (onDifferentLines) {
-        // Create a path that goes around boxes for multi-line connections
-        const midX = startX + dx / 2;
-        const clearanceY = Math.min(startY, endY) - 40; // Go above both boxes
-
-        // Create a path that arcs above the boxes
-        const controlPoint1X = startX + 60;
-        const controlPoint1Y = clearanceY;
-        const controlPoint2X = endX - 60;
-        const controlPoint2Y = clearanceY;
-
-        return `M ${startX} ${startY} C ${controlPoint1X} ${controlPoint1Y}, ${controlPoint2X} ${controlPoint2Y}, ${endX} ${endY}`;
-      } else {
-        // Simple curved line for boxes on same line
-        const controlPointX = startX + dx / 2;
-        const controlPointY = startY - Math.min(Math.abs(dx) / 4, 20);
-
-        return `M ${startX} ${startY} Q ${controlPointX} ${controlPointY} ${endX} ${endY}`;
-      }
-    }
-
-    function createArrowMarker(svg, id) {
+    function createArrowMarker(svg, id, extraClass) {
       const defs = svg.querySelector('defs') || svg.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'defs'));
       const marker = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
       marker.setAttribute('id', id);
-      marker.setAttribute('markerWidth', '5');
-      marker.setAttribute('markerHeight', '5');
-      marker.setAttribute('refX', '4');
-      marker.setAttribute('refY', '1.5');
-      marker.setAttribute('orient', 'auto-start-reverse');
-      marker.setAttribute('markerUnits', 'strokeWidth');
-      marker.setAttribute('viewBox', '0 0 5 3');
+      marker.setAttribute('markerUnits', 'userSpaceOnUse');
+      marker.setAttribute('markerWidth', '12');
+      marker.setAttribute('markerHeight', '10');
+      marker.setAttribute('viewBox', '0 0 12 10');
+      marker.setAttribute('refX', String(12 - ARROW_HEAD));
+      marker.setAttribute('refY', '5');
+      marker.setAttribute('orient', 'auto');
 
+      // Triangle pointing along the line, tip at the right
       const polygon = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
-      polygon.setAttribute('points', '0,1.5 5,0 5,3');
-      polygon.setAttribute('class', 'connection-arrow');
-      polygon.setAttribute('fill', 'currentColor');
+      polygon.setAttribute('points', '0,0 12,5 0,10');
+      polygon.setAttribute('class', 'connection-arrow' + (extraClass ? ' ' + extraClass : ''));
 
       marker.appendChild(polygon);
       defs.appendChild(marker);
     }
 
+    // Each box that is connected to the box before it carries data-from="<id>".
+    // An arrow is drawn from that element to the box. The first box of an
+    // antenna's chain points back at its P1 / P2 half of the antenna box.
     function drawConnections() {
       document.querySelectorAll('.chain').forEach((chainElement, chainIndex) => {
         const svg = chainElement.querySelector('.connection-svg');
-        const container = chainElement.querySelector('.chain-container');
-        const boxes = container.querySelectorAll('.box');
-
-        // Clear existing paths
+        if (!svg) return;
         svg.innerHTML = '';
 
-        if (boxes.length < 2) return;
+        const targets = chainElement.querySelectorAll('[data-from]');
+        if (!targets.length) return;
 
-        // Create arrow marker
         createArrowMarker(svg, `arrow-${chainIndex}`);
+        createArrowMarker(svg, `arrow-frag-${chainIndex}`, 'fragment');
 
-        // Get container dimensions
-        const containerRect = container.getBoundingClientRect();
         const chainRect = chainElement.getBoundingClientRect();
 
-        // Draw connections between consecutive boxes
-        for (let i = 0; i < boxes.length - 1; i++) {
-          const currentBox = boxes[i];
-          const nextBox = boxes[i + 1];
+        targets.forEach(target => {
+          const source = document.getElementById(target.getAttribute('data-from'));
+          if (!source) return;
 
-          const currentRect = currentBox.getBoundingClientRect();
-          const nextRect = nextBox.getBoundingClientRect();
+          const s = source.getBoundingClientRect();
+          const t = target.getBoundingClientRect();
+          const isFragment = target.classList.contains('fragment');
+          let d;
 
-          // Check if the next box is wrapped to a new line
-          const isWrapped = nextRect.top > currentRect.bottom + 10;
-
-          let startX, startY, endX, endY;
-
-          if (isWrapped) {
-            // Connection from bottom of current box to top of next box
-            startX = currentRect.left + currentRect.width / 2 - chainRect.left;
-            startY = currentRect.bottom - chainRect.top;
-            endX = nextRect.left + nextRect.width / 2 - chainRect.left;
-            endY = nextRect.top - chainRect.top;
+          if (t.left >= s.right - 1) {
+            // Same line: straight arrow, level with the box it points at.
+            // Leaving the antenna's P1 / P2 half, stay level with that box too.
+            const endX = t.left - chainRect.left;
+            const endY = t.top + t.height / 2 - chainRect.top;
+            const startX = s.right - chainRect.left;
+            let startY = s.top + s.height / 2 - chainRect.top;
+            const levelTop = s.top - chainRect.top + 8;
+            const levelBottom = s.bottom - chainRect.top - 8;
+            if (endY >= levelTop && endY <= levelBottom) startY = endY;
+            if (Math.abs(startY - endY) < 1) {
+              d = `M ${startX} ${endY} L ${endX - ARROW_HEAD} ${endY}`;
+            } else {
+              const midX = (startX + endX) / 2;
+              d = `M ${startX} ${startY} C ${midX} ${startY}, ${midX} ${endY}, ${endX - ARROW_HEAD} ${endY}`;
+            }
           } else {
-            // Normal connection from right side to left side
-            startX = currentRect.right - chainRect.left;
-            startY = currentRect.top + currentRect.height / 2 - chainRect.top;
-            endX = nextRect.left - chainRect.left;
-            endY = nextRect.top + nextRect.height / 2 - chainRect.top;
+            // Wrapped onto a new line: leave the bottom of the box, drop into
+            // the gap between the lines, and come down onto the next box.
+            const startX = s.left + s.width / 2 - chainRect.left;
+            const startY = s.bottom - chainRect.top;
+            const endX = t.left + t.width / 2 - chainRect.left;
+            const endY = t.top - chainRect.top;
+            const midY = (startY + endY) / 2;
+            d = `M ${startX} ${startY} C ${startX} ${midY + 14}, ${endX} ${midY - 14}, ${endX} ${endY - ARROW_HEAD}`;
           }
 
-          // Create curved path
-          const pathData = createCurvedPath(startX, startY, endX, endY,
-            containerRect.width, containerRect.height, isWrapped);
-
           const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-          path.setAttribute('d', pathData);
-          path.setAttribute('class', 'connection-path');
-          path.setAttribute('marker-end', `url(#arrow-${chainIndex})`);
-
+          path.setAttribute('d', d);
+          path.setAttribute('class', 'connection-path' + (isFragment ? ' fragment' : ''));
+          path.setAttribute('marker-end', `url(#arrow-${isFragment ? 'frag-' : ''}${chainIndex})`);
           svg.appendChild(path);
-        }
+        });
       });
     }
 
@@ -655,8 +800,14 @@
       const savedTheme = localStorage.getItem('theme') || 'light';
       document.body.classList.add(savedTheme + '-mode');
 
-      // Initial draw
+      // Draw now, then again once fonts and layout have settled (box sizes
+      // change when the web fonts arrive, which moves the arrow end points).
+      drawConnections();
       setTimeout(drawConnections, 100);
+      window.addEventListener('load', drawConnections);
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(drawConnections);
+      }
 
       // Redraw on window resize
       let resizeTimeout;

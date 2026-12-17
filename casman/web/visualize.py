@@ -6,6 +6,7 @@ Provides web interface for viewing assembly chain connections.
 
 import logging
 import os
+import re
 import sqlite3
 from typing import Dict, List, Optional, Tuple
 
@@ -225,19 +226,11 @@ def get_last_update() -> Optional[str]:
     return str(last_update) if last_update is not None else None
 
 
-def format_display_data(
+def _part_timestamps(
     part: str,
     connections: Dict[str, Tuple[Optional[str], Optional[str], Optional[str]]],
-    duplicates: Dict[str, List[str]],
-    snap_board_info: Optional[Dict[Tuple[int, str], Dict[str, str]]] = None,
-) -> str:
-    """Format part display data for visualization."""
-    part_class = "national-park-bold"
-    part_style = ""
-
-    if part in duplicates:
-        part_style = "color: red;"
-
+) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+    """Return the (FRM, NOW, NXT) timestamps shown for a part."""
     frm_time: Optional[str] = None
     now_time: Optional[str] = None
     nxt_time: Optional[str] = None
@@ -256,10 +249,39 @@ def format_display_data(
         now_time = part_row[1]
         nxt_time = part_row[2]
 
+    return frm_time, now_time, nxt_time
+
+
+def _timestamp_lines(
+    part: str,
+    connections: Dict[str, Tuple[Optional[str], Optional[str], Optional[str]]],
+) -> List[str]:
+    """Return the FRM / NOW / NXT lines (HTML) shown for a part."""
+    frm_time, now_time, nxt_time = _part_timestamps(part, connections)
     ts_placeholder = "&nbsp;" * 19
 
     def ts(val: Optional[str]) -> str:
         return val if val else ts_placeholder
+
+    return [
+        f"<span class='monospace'>FRM: {ts(frm_time)}</span>",
+        f"<span class='monospace'>NOW: {ts(now_time)}</span>",
+        f"<span class='monospace'>NXT: {ts(nxt_time)}</span>",
+    ]
+
+
+def format_display_data(
+    part: str,
+    connections: Dict[str, Tuple[Optional[str], Optional[str], Optional[str]]],
+    duplicates: Dict[str, List[str]],
+    snap_board_info: Optional[Dict[Tuple[int, str], Dict[str, str]]] = None,
+) -> str:
+    """Format part display data for visualization."""
+    part_class = "national-park-bold"
+    part_style = ""
+
+    if part in duplicates:
+        part_style = "color: red;"
 
     # Create clickable link to part history
     history_url = f"/scanner?part={part}&action=history"
@@ -268,10 +290,7 @@ def format_display_data(
     display_lines: List[str] = [
         f"<span class='{part_class}' style='{part_style}'>{part_link}</span>",
         "<br>",
-        f"<span class='monospace'>FRM: {ts(frm_time)}</span>",
-        f"<span class='monospace'>NOW: {ts(now_time)}</span>",
-        f"<span class='monospace'>NXT: {ts(nxt_time)}</span>",
-    ]
+    ] + _timestamp_lines(part, connections)
     
     # Add SNAP board info if this is a SNAP part
     if part.startswith('SNAP') and snap_board_info:
@@ -296,6 +315,307 @@ def format_display_data(
     return "<br>".join(display_lines)
 
 
+def format_pol_cell(
+    part: Optional[str],
+    pol: str,
+    connections: Dict[str, Tuple[Optional[str], Optional[str], Optional[str]]],
+    duplicates: Dict[str, List[str]],
+) -> str:
+    """Format one polarization half (P1 or P2) of an antenna box.
+
+    Shows the polarization label, linked to that antenna part's history, with
+    the same FRM / NOW / NXT timestamps a part box carries. ``part`` is None
+    when no antenna is known for the position; the label is then plain text.
+    """
+    style = "color: red;" if part and part in duplicates else ""
+    if part:
+        history_url = f"/scanner?part={part}&action=history"
+        label = (
+            f"<a href='{history_url}' style='text-decoration: none; color: inherit;' "
+            f"title='View history for {part}'>{pol}</a>"
+        )
+    else:
+        label = pol
+    lines = [
+        f"<span class='national-park-bold' style='{style}'>{label}</span>",
+        "<br>",
+    ] + _timestamp_lines(part or "", connections)
+    return "<br>".join(lines)
+
+
+# ============================================================================
+# CHAIN GROUPING (one block per antenna / grid position)
+# ============================================================================
+
+_POL_SUFFIX = re.compile(r"P([12])$")
+
+
+def _load_positions() -> Tuple[Dict[str, str], Dict[str, str]]:
+    """Return (antenna -> grid_code, grid_code -> antenna). Empty on any error."""
+    try:
+        from casman.database.antenna_positions import get_all_antenna_positions
+
+        positions = get_all_antenna_positions()
+    except Exception as e:  # missing table / database: chains still render
+        logger.warning("Could not load antenna positions for chains view: %s", e)
+        return {}, {}
+    by_antenna = {p["antenna_number"]: p["grid_code"] for p in positions}
+    by_grid = {p["grid_code"]: p["antenna_number"] for p in positions}
+    return by_antenna, by_grid
+
+
+def _grid_sort_key(grid_code: str) -> Tuple[int, str, int, int]:
+    """Sort grid codes core array first, then north to south, then E01 upward."""
+    try:
+        from casman.antenna.grid import load_core_layout, parse_grid_code
+
+        pos = parse_grid_code(grid_code, enforce_bounds=False)
+        try:
+            core_id = load_core_layout()[0]
+        except Exception:
+            core_id = "C"
+        return (0 if pos.array_id == core_id else 1, pos.array_id, -pos.row_offset, pos.east_col)
+    except Exception:
+        return (2, grid_code, 0, 0)
+
+
+def cable_grid_code(part: str, coax_prefixes: List[str]) -> Optional[str]:
+    """Grid position implied by a coax cable's serial number, or None.
+
+    Coax cables in the core array are numbered along the grid in row-major
+    order from the north-west corner (cable 1 = first east column of the
+    northernmost row), so a cable number implies a grid position. This is an
+    inference from the part number, not a recorded position.
+    """
+    for prefix in coax_prefixes:
+        m = re.match(rf"^{re.escape(prefix)}(\d+)P[12]$", part)
+        if m:
+            break
+    else:
+        return None
+    try:
+        from casman.antenna.grid import (
+            direction_from_row,
+            format_grid_code,
+            load_core_layout,
+        )
+
+        array_id, north_rows, south_rows, east_columns, _ = load_core_layout()
+        index = int(m.group(1)) - 1
+        if index < 0:
+            return None
+        row, col = divmod(index, east_columns)
+        row_offset = north_rows - row
+        if row_offset < -south_rows:
+            return None
+        return format_grid_code(
+            array_id, direction_from_row(row_offset), abs(row_offset), col + 1
+        )
+    except Exception:
+        return None
+
+
+def build_chain_blocks(
+    chains: List[List[str]],
+    selected_part: Optional[str] = None,
+) -> Tuple[List[dict], List[List[str]], int]:
+    """Group chains into one block per antenna / grid position.
+
+    Each block is drawn as a single antenna box (antenna number and grid
+    position on the left, a P1 half and a P2 half on the right) with the two
+    polarization chains leaving from their halves. Parts sit in a fixed column
+    per part type so the two polarizations line up.
+
+    A chain that does not start at an antenna (a fragment) is placed in the
+    block of the grid position implied by its coax cable number and marked as
+    a fragment. Fragments with no coax part, and chains whose part types are
+    not in assembly order, are returned separately as unplaced chains.
+
+    Parameters
+    ----------
+    chains : list of list of str
+        All connected chains, each a list of part numbers from head to tail.
+    selected_part : str, optional
+        Search term. A part number keeps only the chain containing it. An
+        antenna number without polarization, or a grid code, keeps that whole
+        block.
+
+    Returns
+    -------
+    (blocks, unplaced, n_cols)
+        ``blocks`` is the ordered list of block dicts for the template,
+        ``unplaced`` the chains drawn as plain rows, and ``n_cols`` the number
+        of part-type columns after the antenna.
+    """
+    from casman.parts.types import load_part_types
+
+    part_types = [v for _, v in sorted(load_part_types().items())]
+    abbrevs = [abbrev for _, abbrev in part_types]
+    n_cols = max(len(part_types) - 1, 1)
+    antenna_prefix = abbrevs[0] if abbrevs else "ANT"
+    coax_prefixes = [abbrev for name, abbrev in part_types if "COAX" in name.upper()]
+    terminal_index = len(part_types) - 1
+
+    def type_index(part: str) -> Optional[int]:
+        if part.startswith("SNAP"):  # SNAP ports are not in the parts table
+            return terminal_index
+        m = re.match(r"^([A-Z]+)\d", part)
+        if m and m.group(1) in abbrevs:
+            return abbrevs.index(m.group(1))
+        return None
+
+    def in_assembly_order(chain: List[str]) -> bool:
+        idx = [type_index(p) for p in chain]
+        return all(i is not None for i in idx) and all(
+            a < b for a, b in zip(idx, idx[1:])
+        )
+
+    antenna_re = re.compile(rf"^({re.escape(antenna_prefix)}\d+)P([12])$")
+    pos_by_antenna, antenna_by_grid = _load_positions()
+
+    groups: Dict[Tuple[str, str], dict] = {}
+
+    def get_group(grid_code: Optional[str], antenna: Optional[str]) -> dict:
+        key = ("grid", grid_code) if grid_code else ("antenna", antenna or "")
+        if key not in groups:
+            groups[key] = {
+                "antenna": antenna,
+                "grid_code": grid_code,
+                "pols": {"P1": {"main": None, "fragments": []},
+                         "P2": {"main": None, "fragments": []}},
+            }
+        return groups[key]
+
+    unplaced: List[List[str]] = []
+    for chain in chains:
+        if not chain:
+            continue
+        ordered = in_assembly_order(chain)
+        head = antenna_re.match(chain[0])
+        if head and ordered:
+            antenna, pol = head.group(1), f"P{head.group(2)}"
+            group = get_group(pos_by_antenna.get(antenna), antenna)
+            if group["pols"][pol]["main"] is None:
+                group["pols"][pol]["main"] = chain
+                continue
+            unplaced.append(chain)
+            continue
+        placed = False
+        if ordered:
+            for part in chain:
+                grid_code = cable_grid_code(part, coax_prefixes)
+                pol_match = _POL_SUFFIX.search(part)
+                if grid_code and pol_match:
+                    group = get_group(grid_code, antenna_by_grid.get(grid_code))
+                    group["pols"][f"P{pol_match.group(1)}"]["fragments"].append(chain)
+                    placed = True
+                    break
+        if not placed:
+            unplaced.append(chain)
+
+    # ---- search filter -----------------------------------------------------
+    selected = (selected_part or "").strip().upper()
+    whole_block_keys = set()
+    if selected:
+        in_any_chain = any(selected in chain for chain in chains)
+        if in_any_chain:
+            for group in groups.values():
+                for pol in group["pols"].values():
+                    if pol["main"] is not None and selected not in pol["main"]:
+                        pol["main"] = None
+                        pol["hidden"] = True
+                    pol["fragments"] = [f for f in pol["fragments"] if selected in f]
+            unplaced = [c for c in unplaced if selected in c]
+            groups = {
+                k: g for k, g in groups.items()
+                if any(p["main"] is not None or p["fragments"] for p in g["pols"].values())
+            }
+        else:
+            groups = {
+                k: g for k, g in groups.items()
+                if selected in (g["antenna"], g["grid_code"])
+            }
+            whole_block_keys = set(groups)
+            unplaced = []
+
+    # ---- layout ------------------------------------------------------------
+    def sort_key(item: Tuple[Tuple[str, str], dict]) -> tuple:
+        (kind, value), _ = item
+        if kind == "grid":
+            return (0,) + _grid_sort_key(value)
+        return (1, 0, value, 0, 0)
+
+    blocks: List[dict] = []
+    for block_index, (key, group) in enumerate(sorted(groups.items(), key=sort_key)):
+        whole = key in whole_block_keys
+        filtered_to_chain = bool(selected) and not whole
+        pols_out = []
+        next_row = 1
+        for pol_name in ("P1", "P2"):
+            pol = group["pols"][pol_name]
+            has_content = pol["main"] is not None or bool(pol["fragments"])
+            if filtered_to_chain and not has_content:
+                continue  # search shows only the matching chain's half
+            pol_id = f"b{block_index}-{pol_name}"
+            antenna_part = f"{group['antenna']}{pol_name}" if group["antenna"] else None
+            lanes: List[Dict[int, dict]] = [{}]
+
+            def place(chain: List[str], fragment: bool) -> None:
+                parts = [(type_index(p), p) for p in chain if type_index(p) != 0]
+                cols = [c for c, _ in parts]
+                lane = next((ln for ln in lanes if not any(c in ln for c in cols)), None)
+                if lane is None:
+                    lane = {}
+                    lanes.append(lane)
+                lane_no = lanes.index(lane)
+                previous = None if fragment else pol_id
+                for col, part in parts:
+                    cell_id = f"{pol_id}-{lane_no}-{col}"
+                    lane[col] = {
+                        "id": cell_id,
+                        "part": part,
+                        "fragment": fragment,
+                        "from": previous,
+                        "selected": part == selected,
+                    }
+                    previous = cell_id
+
+            if pol["main"] is not None:
+                place(pol["main"], fragment=False)
+            for fragment_chain in sorted(pol["fragments"]):
+                place(fragment_chain, fragment=True)
+
+            cells = []
+            for lane_no, lane in enumerate(lanes):
+                for col, cell in sorted(lane.items()):
+                    cell["row"] = next_row + lane_no
+                    cell["col"] = col + 2  # col 1 = antenna id, col 2 = pol half
+                    cells.append(cell)
+            pols_out.append({
+                "pol": pol_name,
+                "id": pol_id,
+                "part": antenna_part,
+                "connected": pol["main"] is not None,
+                "selected": antenna_part is not None and antenna_part == selected,
+                "row": next_row,
+                "span": len(lanes),
+                "cells": cells,
+            })
+            next_row += len(lanes)
+        if not pols_out:
+            continue
+        blocks.append({
+            "antenna": group["antenna"],
+            "grid_code": group["grid_code"],
+            "selected": whole,
+            "total_rows": next_row - 1,
+            "pols": pols_out,
+        })
+
+    unplaced.sort()
+    return blocks, unplaced, n_cols
+
+
 # ============================================================================
 # ROUTES
 # ============================================================================
@@ -317,7 +637,6 @@ def visualize_index():
     # Get selected part from form, search input, or query string
     selected_part = None
     if request.method == "POST":
-        # Check search input first, then dropdown
         selected_part = request.form.get("search_part") or request.form.get("part")
     else:
         selected_part = request.args.get("part")
@@ -331,8 +650,13 @@ def visualize_index():
     terminal_key = max(part_types.keys())
     part_types_for_builder = {k: v for k, v in part_types.items() if k != terminal_key}
 
-    parts = get_all_parts()
-    chains, connections = get_all_chains(selected_part)
+    if selected_part:
+        selected_part = selected_part.strip().upper() or None
+
+    # All chains are loaded; the search is applied while grouping so that an
+    # antenna number or grid code can select a whole block.
+    chains, connections = get_all_chains()
+    blocks, unplaced_chains, n_cols = build_chain_blocks(chains, selected_part)
     duplicates = get_duplicate_info()
     last_update = get_last_update()
     
@@ -351,13 +675,16 @@ def visualize_index():
     template = load_viz_template()
     return render_template_string(
         template,
-        parts=parts,
         chains=chains,
+        blocks=blocks,
+        unplaced_chains=unplaced_chains,
+        n_cols=n_cols,
         connections=connections,
         duplicates=duplicates,
         selected_part=selected_part,
         last_update=last_update,
         format_display_data=format_display_data,
+        format_pol_cell=format_pol_cell,
         snap_board_info=snap_board_info,
         part_types=part_types_for_builder,
     )
