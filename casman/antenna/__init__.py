@@ -34,6 +34,15 @@ from .kernel_index import (
     kernel_index_to_grid,
     get_array_index_map,
 )
+from .cables import (
+    coax_length_m,
+    short_coax_length_m,
+    long_coax_length_m,
+    cable_lengths_for_position,
+    get_chain_cable_lengths,
+    format_chain_cable_lengths,
+    print_chain_cable_lengths,
+)
 
 # Auto-sync databases on module import (optional, non-blocking)
 logger = logging.getLogger(__name__)
@@ -77,4 +86,11 @@ __all__ = [
     "grid_to_kernel_index",
     "kernel_index_to_grid",
     "get_array_index_map",
+    "coax_length_m",
+    "short_coax_length_m",
+    "long_coax_length_m",
+    "cable_lengths_for_position",
+    "get_chain_cable_lengths",
+    "format_chain_cable_lengths",
+    "print_chain_cable_lengths",
 ]

@@ -12,6 +12,8 @@ from typing import Dict, List, Optional, Tuple
 
 from flask import Blueprint, jsonify, render_template_string, request, send_from_directory
 
+from casman.antenna.cables import coax_length_m
+from casman.web.diagnostics import summary_for as part_diagnostics_summary
 from casman.assembly.jumper import jumper_for_snap_port
 from casman.config import get_config
 
@@ -59,64 +61,51 @@ def get_all_parts() -> List[str]:
     return parts
 
 
+def _connected_rows() -> List[Tuple[str, str, Optional[str], Optional[str]]]:
+    """Connections that are live now, newest first.
+
+    The assembly table is a log of connect / disconnect events. A pair of
+    parts (in either direction) is connected when its latest event says so;
+    "latest" is by ``scan_time`` and, within the same second, by ``id``.
+
+    The log is read once and the latest event per pair is picked here. (The
+    same question asked in SQL joined the table to itself and took time that
+    grew with the square of the number of events.)
+
+    Returns (part_number, connected_to, scan_time, connected_scan_time) rows.
+    """
+    db_path = get_config("CASMAN_ASSEMBLED_DB", "database/assembled_casm.db")
+    if db_path is None:
+        raise ValueError("Database path for assembled_casm.db is not set.")
+
+    conn = sqlite3.connect(db_path)
+    try:
+        events = conn.execute(
+            "SELECT part_number, connected_to, scan_time, connected_scan_time, connection_status "
+            "FROM assembly "
+            "WHERE part_number IS NOT NULL AND connected_to IS NOT NULL "
+            "ORDER BY scan_time, id"
+        ).fetchall()
+    finally:
+        conn.close()
+
+    latest: Dict[Tuple[str, str], tuple] = {}
+    for event in events:  # oldest first, so the last one seen per pair is the latest
+        source, target = event[0], event[1]
+        latest[(source, target) if source < target else (target, source)] = event
+
+    rows = [event[:4] for event in latest.values() if event[4] == "connected"]
+    rows.sort(key=lambda row: row[2] or "", reverse=True)
+    return rows
+
+
 def get_all_chains(
     selected_part: Optional[str] = None,
 ) -> Tuple[
     List[List[str]], Dict[str, Tuple[Optional[str], Optional[str], Optional[str]]]
 ]:
     """Fetch all connection chains from the assembled_casm.db database."""
-    db_path = get_config("CASMAN_ASSEMBLED_DB", "database/assembled_casm.db")
-    if db_path is None:
-        raise ValueError("Database path for assembled_casm.db is not set.")
-
-    conn = sqlite3.connect(db_path)
-    c = conn.cursor()
-
-    # Get latest status for each part pair (checking both directions)
-    # Only include if most recent status is 'connected'
-    c.execute(
-        """WITH latest_connections AS (
-               SELECT 
-                   CASE 
-                       WHEN part_number < connected_to THEN part_number
-                       ELSE connected_to
-                   END as part_a,
-                   CASE 
-                       WHEN part_number < connected_to THEN connected_to
-                       ELSE part_number
-                   END as part_b,
-                   MAX(scan_time) as latest_time
-               FROM assembly
-               WHERE part_number IS NOT NULL AND connected_to IS NOT NULL
-               GROUP BY part_a, part_b
-           ),
-           pair_status AS (
-               SELECT 
-                   a.part_number,
-                   a.connected_to,
-                   a.scan_time,
-                   a.connected_scan_time,
-                   a.connection_status
-               FROM assembly a
-               INNER JOIN latest_connections lc
-               ON (
-                   (a.part_number = lc.part_a AND a.connected_to = lc.part_b) OR
-                   (a.part_number = lc.part_b AND a.connected_to = lc.part_a)
-               )
-               AND a.scan_time = lc.latest_time
-           )
-           SELECT DISTINCT 
-               ps.part_number, 
-               ps.connected_to, 
-               ps.scan_time, 
-               ps.connected_scan_time
-           FROM pair_status ps
-           WHERE ps.connection_status = 'connected'
-           ORDER BY ps.scan_time DESC"""
-    )
-
-    rows = c.fetchall()
-    conn.close()
+    rows = _connected_rows()
 
     if not rows:
         return [], {}
@@ -156,57 +145,15 @@ def get_all_chains(
 
 
 def get_duplicate_info() -> Dict[str, List[str]]:
-    """Get information about duplicate connections."""
-    db_path = get_config("CASMAN_ASSEMBLED_DB", "database/assembled_casm.db")
-    if db_path is None:
-        raise ValueError("Database path for assembled_casm.db is not set.")
+    """Get information about duplicate connections.
 
-    conn = sqlite3.connect(db_path)
-    c = conn.cursor()
-
-    # Get latest status for each part pair (checking both directions)
-    c.execute(
-        """WITH latest_connections AS (
-               SELECT 
-                   CASE 
-                       WHEN part_number < connected_to THEN part_number
-                       ELSE connected_to
-                   END as part_a,
-                   CASE 
-                       WHEN part_number < connected_to THEN connected_to
-                       ELSE part_number
-                   END as part_b,
-                   MAX(scan_time) as latest_time
-               FROM assembly
-               WHERE part_number IS NOT NULL AND connected_to IS NOT NULL
-               GROUP BY part_a, part_b
-           ),
-           pair_status AS (
-               SELECT 
-                   a.part_number,
-                   a.connected_to,
-                   a.connection_status
-               FROM assembly a
-               INNER JOIN latest_connections lc
-               ON (
-                   (a.part_number = lc.part_a AND a.connected_to = lc.part_b) OR
-                   (a.part_number = lc.part_b AND a.connected_to = lc.part_a)
-               )
-               AND a.scan_time = lc.latest_time
-           )
-           SELECT ps.connected_to, GROUP_CONCAT(ps.part_number, ', ') as sources
-           FROM pair_status ps
-           WHERE ps.connection_status = 'connected'
-           GROUP BY ps.connected_to
-           HAVING COUNT(*) > 1"""
-    )
-
-    duplicates = {}
-    for row in c.fetchall():
-        duplicates[row[0]] = row[1].split(", ")
-
-    conn.close()
-    return duplicates
+    A part is a duplicate target when more than one part is connected into
+    it. Returns ``{target: [sources]}`` for those.
+    """
+    sources: Dict[str, List[str]] = {}
+    for part_number, connected_to, _, _ in _connected_rows():
+        sources.setdefault(connected_to, []).append(part_number)
+    return {target: parts for target, parts in sources.items() if len(parts) > 1}
 
 
 def get_last_update() -> Optional[str]:
@@ -290,8 +237,25 @@ def format_display_data(
 
     display_lines: List[str] = [
         f"<span class='{part_class}' style='{part_style}'>{part_link}</span>",
-        "<br>",
-    ] + _timestamp_lines(part, connections)
+    ]
+    # A coax cable's length follows from its number; show it under the part.
+    length_m = coax_length_m(part)
+    if length_m is not None:
+        display_lines.append(
+            f"<span class='monospace cable-length' style='font-size: 0.85em;' "
+            f"title='Cable length'>{length_m:g} m</span>"
+        )
+    # A tested LNA or backboard: its current draw, and a link to its
+    # S-parameter plot on the commissioning site (nothing is downloaded).
+    diag = part_diagnostics_summary(part)
+    if diag:
+        draw = f"{diag['current_draw_ma']:g} mA &middot; " if diag["current_draw_ma"] is not None else ""
+        display_lines.append(
+            f"<span class='monospace part-diagnostics' style='font-size: 0.85em;'>{draw}"
+            f"<a href='{diag['plot_url']}' target='_blank' rel='noopener' "
+            f"onclick='event.stopPropagation()' title='{diag['title']}'>S-params &#8599;</a></span>"
+        )
+    display_lines += ["<br>"] + _timestamp_lines(part, connections)
     
     # Add SNAP board info if this is a SNAP part
     if part.startswith('SNAP') and snap_board_info:
@@ -769,6 +733,8 @@ def build_position_detail(
                         "fragment": is_fragment,
                         "time": linked_at.get(part),
                         "board": board_for(part),
+                        "length_m": coax_length_m(part),  # None unless a coax cable
+                        "diagnostics": part_diagnostics_summary(part),  # tested LNA / backboard
                     }
             if group["antenna"] and 0 not in slots[pol]:
                 slots[pol][0] = {

@@ -118,6 +118,29 @@ class AntennaPosition:
 
         return get_snap_ports_for_antenna(self.antenna_number, db_dir=self.db_dir)
 
+    def get_cable_lengths(self, polarization: str = "P1") -> Optional[dict]:
+        """Cables of this antenna's analog chain and their lengths.
+
+        The lengths are fixed by the grid position (see
+        :mod:`casman.antenna.cables`), so this needs no database.
+
+        Returns
+        -------
+        dict or None
+            ``short_coax`` / ``short_coax_m``, ``long_coax`` / ``long_coax_m``,
+            ``jumper`` / ``jumper_in`` / ``jumper_m``, ``snap_part`` and
+            ``total_m`` (metres), or None for an invalid polarization.
+
+        Examples
+        --------
+        >>> ant = array.get_antenna_at_position('CN021E03')
+        >>> ant.get_cable_lengths('P1')['long_coax_m']
+        17.6
+        """
+        from .cables import cable_lengths_for_position
+
+        return cable_lengths_for_position(self.grid_code, polarization)
+
     def format_chain_status(self, polarization: str = "P1") -> str:
         """Format assembly chain status for display.
 

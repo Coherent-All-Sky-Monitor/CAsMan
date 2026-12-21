@@ -516,6 +516,8 @@
                             {% if slot %}
                             <div class="slot{% if slot.fragment %} fragment{% endif %}">
                                 <a class="part" href="/scanner?part={{ slot.part }}&action=history" title="View history for {{ slot.part }}">{{ slot.part }}</a>
+                                {% if slot.length_m is not none and slot.length_m is defined %}<span class="time" title="Cable length">{{ "%g" | format(slot.length_m) }} m</span>{% endif %}
+                                {% if slot.diagnostics %}<span class="time">{% if slot.diagnostics.current_draw_ma is not none %}{{ "%g" | format(slot.diagnostics.current_draw_ma) }} mA &middot; {% endif %}<a href="{{ slot.diagnostics.plot_url }}" target="_blank" rel="noopener" title="{{ slot.diagnostics.title }}">S-params &#8599;</a></span>{% endif %}
                                 {% if slot.time %}<span class="time">{{ slot.time }}</span>{% endif %}
                                 {% if slot.fragment %}<span class="note">placed by cable number</span>{% endif %}
                                 {% if slot.board %}

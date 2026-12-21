@@ -371,6 +371,32 @@ Represents a single antenna with all metadata.
 
 ### Kernel Index Functions
 
+### Cable lengths
+
+The three cables of an analog chain have lengths fixed by the grid position,
+so they are worked out by rule (`casman/antenna/cables.py`) and need no scan:
+
+- short coax (CXS): by east position, E01 1 m, E02 1.25 m, E03 1.75 m, E04 2.25 m, E05 2.75 m, E06 3.25 m
+- long coax (CXL): by plank, 5.5 m on C00 up to 17.6 m on N21 / S21
+- jumper cable: 24 in on SNAP slots D-H, 18 in on the others
+
+```python
+from casman.antenna import (
+    coax_length_m, cable_lengths_for_position,
+    get_chain_cable_lengths, print_chain_cable_lengths,
+)
+
+coax_length_m('CXL00001P1')                 # 17.6 (metres), from the part number alone
+cable_lengths_for_position('CN021E03', 'P1')  # all three cables, lengths and total; no database
+rows = get_chain_cable_lengths()            # one dict per antenna polarization, in grid order
+print_chain_cable_lengths()                 # the same as a table
+```
+
+`get_chain_cable_lengths()` reads the local databases only (it does not
+contact GitHub). Each row also carries the scanned `chain`, whether the
+expected coax cables are in it, and whether it reaches its SNAP input.
+`database/coax_lengths.csv` is a readable record of the rule for all 512 chains.
+
 **`grid_to_kernel_index(grid_code, array_name='core')`** → `int | None`
 
 Convert grid coordinate to kernel index.
