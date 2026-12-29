@@ -841,15 +841,6 @@ def cmd_database_status(
     else:
         print(f"\nLast sync check: Never")
 
-    # Show sync configuration
-    try:
-        auto_sync = get_config("database.sync.auto_sync_on_import", False)
-
-        print(f"\nSync Configuration:")
-        print(f"  Auto-sync on import: {auto_sync}")
-
-    except Exception:
-        pass
 
 
 def cmd_database_restore(parser: argparse.ArgumentParser, remaining_args: list) -> None:

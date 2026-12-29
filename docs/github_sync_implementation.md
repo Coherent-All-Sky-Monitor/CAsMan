@@ -8,7 +8,7 @@ Implemented a GitHub Releases-based database synchronization system. The system 
 ## Architecture
 
 ### Client Side (casman-antenna users - standalone install)
-1. **Auto-sync on import**: When `casman.antenna` is imported, databases are automatically downloaded from GitHub Releases
+1. **Auto-sync on first use**: The first antenna call in a process (for example `get_array_index_map()`) checks GitHub Releases for a newer snapshot, at most once every ten minutes per machine, and downloads it
 2. **XDG standard location**: Databases stored in `~/.local/share/casman/databases/`
 3. **Graceful degradation**: Falls back to stale local copy if GitHub API fails
 4. **No authentication**: Public repo, no credentials needed for downloads
@@ -32,19 +32,16 @@ Implemented a GitHub Releases-based database synchronization system. The system 
 
 2. **casman/antenna/sync.py** (~160 lines)
    - Lightweight sync for antenna-only users
-   - `sync_databases()`: Auto-sync on import
-   - `force_sync()`: Manual sync trigger
+   - `sync_databases()`: the automatic check, called on first use
+   - `update_local_databases()`: the same check, returning what happened
    - Quiet mode by default (warnings/errors only)
 
 ### Modified Files
 1. **config.yaml**
    - Added `database.sync.github_owner`, `github_repo`, `github_token`
-   - Added `database.sync.auto_sync_on_import`
 
 2. **casman/antenna/__init__.py**
-   - Added auto-sync call on module import
-   - Imports `sync_databases()` and calls with `quiet=True`
-   - Catches exceptions to not fail import
+   - Importing the package does not sync; the antenna functions call `sync_databases()` on first use
 
 3. **casman/database/connection.py**
    - Updated `get_database_path()` to check XDG location first
@@ -75,8 +72,7 @@ database:
     github_owner: Coherent-All-Sky-Monitor
     github_repo: CAsMan
     # github_token: ghp_xxxxx  # Set via GITHUB_TOKEN env var
-    
-      auto_sync_on_import: true
+
 ```
 
 ### Environment Variables
@@ -93,11 +89,10 @@ database:
 
 ### Client Side (pip install casman-antenna)
 ```python
-import casman.antenna  # Automatically syncs databases on import
+from casman.antenna import get_array_index_map
+m = get_array_index_map()   # checks for a newer snapshot on first use
 
-# Manual sync if needed
-from casman.antenna.sync import force_sync
-force_sync()
+# By hand, from a shell:  casman database pull
 ```
 
 ### Server Side (CLI)

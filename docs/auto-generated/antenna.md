@@ -14,15 +14,29 @@ grid coordinates to correlator kernel indices.
 
 ### sync
 
-Lightweight database synchronization for casman-antenna package.
+Keeping the local databases current for casman.antenna.
 
-This module provides auto-sync functionality for antenna-only users
-who install casman-antenna via pip. It automatically downloads the latest
-databases from GitHub Releases on import.
+The antenna functions read the CAsMan databases. For people who install
+only ``casman.antenna``, those databases are downloaded from the project's
+GitHub Releases into the per-user data folder; in a full checkout they are
+the project's own ``database/`` folder.
+
+There are two ways the local copy gets updated, and only two:
+
+* automatically, by :func:`sync_databases`, which the antenna functions
+  call on first use; and
+* by hand, with ``casman database pull``.
+
+Both go through ``GitHubSyncManager.download_databases``, which never
+replaces a local database that holds records the snapshot lacks.
+
+GitHub allows 60 unauthenticated requests an hour, so the automatic check
+contacts GitHub at most once every ``CHECK_INTERVAL_SECONDS`` per machine
+(and once per process). If GitHub cannot be reached the local copy is used.
 
 **Functions:**
-- `sync_databases()` - Synchronize databases from GitHub Releases
-- `force_sync()` - Force download of databases from GitHub Releases
+- `update_local_databases()` - Bring the local databases up to the latest snapshot if needed
+- `sync_databases()` - Make sure the local databases are current; called on first use
 
 ### grid
 
@@ -214,7 +228,7 @@ Example
 >>> print(f"Baseline: {baseline:.2f} meters")
 
 **Functions:**
-- `sync_database()` - Download database from GitHub Releases
+- `sync_database()` - Update the local databases from GitHub Releases if a newer snapshot exists
 - `has_coordinates()` - Check if this antenna has geographic coordinates
 - `get_snap_ports()` - Get SNAP port assignments by tracing assembly chains
 - `get_cable_lengths()` - Cables of this antenna's analog chain and their lengths
@@ -274,33 +288,51 @@ position of the northernmost plank, counting along the grid)
 
 ## Sync Module Details
 
-This module provides auto-sync functionality for antenna-only users
-who install casman-antenna via pip. It automatically downloads the latest
-databases from GitHub Releases on import.
+The antenna functions read the CAsMan databases. For people who install
+only ``casman.antenna``, those databases are downloaded from the project's
+GitHub Releases into the per-user data folder; in a full checkout they are
+the project's own ``database/`` folder.
+
+There are two ways the local copy gets updated, and only two:
+
+* automatically, by :func:`sync_databases`, which the antenna functions
+  call on first use; and
+* by hand, with ``casman database pull``.
+
+Both go through ``GitHubSyncManager.download_databases``, which never
+replaces a local database that holds records the snapshot lacks.
+
+GitHub allows 60 unauthenticated requests an hour, so the automatic check
+contacts GitHub at most once every ``CHECK_INTERVAL_SECONDS`` per machine
+(and once per process). If GitHub cannot be reached the local copy is used.
+
+## Constants
+
+### CHECK_INTERVAL_SECONDS
+
+**Value:** `600`
 
 ## Functions
+
+### update_local_databases
+
+**Signature:** `update_local_databases(force_check: bool) -> Tuple[bool, bool, str]`
+
+Bring the local databases up to the latest snapshot if needed.
+
+**Returns:**
+
+work with, whether a newer snapshot was downloaded just now, and what
+happened in words. ``force_check`` asks GitHub even if it was asked
+recently.
+
+---
 
 ### sync_databases
 
 **Signature:** `sync_databases(quiet: bool) -> bool`
 
-Synchronize databases from GitHub Releases. This function is called automatically when the antenna module is imported. It downloads the latest databases if they're not already up-to-date. On first failure (e.g., rate limit), subsequent calls will skip sync and use local databases to avoid repeated error messages.
-
-**Returns:**
-
-True if sync successful or local databases are up-to-date, False otherwise
-
----
-
-### force_sync
-
-**Signature:** `force_sync() -> bool`
-
-Force download of databases from GitHub Releases. This function checks if the local database is current, displays status information, and only downloads if an update is available.
-
-**Returns:**
-
-True if sync successful or databases are up-to-date, False otherwise
+Make sure the local databases are current; called on first use. Checks at most once per process, and contacts GitHub at most once every ``CHECK_INTERVAL_SECONDS``. Returns True when there is a local copy to use (freshly downloaded or not), False otherwise.
 
 ---
 
@@ -1373,28 +1405,26 @@ Example
 
 **Signature:** `sync_database(db_name: str, db_dir: Optional[str]) -> dict`
 
-Download database from GitHub Releases. Uses the same GitHub Releases sync as the antenna module. Falls back to local copy if GitHub unavailable.
+Update the local databases from GitHub Releases if a newer snapshot exists. This is the same update the antenna functions do by themselves on first use (see :mod:`casman.antenna.sync`), asked for explicitly. If ``db_dir`` names a folder other than the one CAsMan keeps its databases in, the named database is also copied there, unless the file already there holds records the downloaded one lacks.
 
 **Parameters:**
 
 db_name : str, optional
-Database filename to sync (default: 'parts.db')
+Database filename (default: 'parts.db')
 db_dir : str, optional
-Database directory (default: 'database/')
+Folder the caller reads the database from (default: 'database/')
 
 **Returns:**
 
 dict
-Sync result with keys:
-- 'success': bool - Whether download completed
-- 'synced': bool - Whether database was updated
-- 'message': str - Human readable status
+- 'success': bool - a usable database is in place
+- 'synced': bool - a newer snapshot was downloaded just now
+- 'message': str - what happened
 
 **Examples:**
 
 ```python
 >>> from casman.antenna import sync_database, AntennaArray
->>>
 >>> result = sync_database('parts.db')
 >>> if result['success']:
 ...     array = AntennaArray.from_database('database/parts.db')

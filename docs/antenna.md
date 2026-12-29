@@ -191,7 +191,7 @@ database:
 
 **Note:** GitHub Releases provide public download access with no credentials required.
 
-Auto-sync on import is best-effort and controlled by `database.sync.auto_sync_on_import`.
+The local copy keeps itself current: the first antenna call in a process (for example `get_array_index_map()`) checks GitHub for a newer snapshot, at most once every ten minutes per machine, and downloads it if there is one. If GitHub cannot be reached, the local copy is used. `casman database pull` does the same by hand. A local database that holds records the snapshot lacks is never replaced.
 
 ---
 
@@ -268,21 +268,18 @@ Where spacing = 0.4 meters (default CASM grid spacing)
 
 ### Database Sync Function
 
-**`sync_database(db_name='parts.db', db_dir=None, public_url=None)`**
+**`sync_database(db_name='parts.db', db_dir=None)`**
 
-Download/sync database from cloud storage.
+Update the local databases from GitHub Releases now, if a newer snapshot exists. This is the same update the antenna functions do by themselves on first use, asked for explicitly.
 
 **Parameters:**
 - `db_name` (str): Database filename (default: 'parts.db')
-- `db_dir` (str): Database directory (default: 'database/')
-- `public_url` (str): Public URL for download (optional - uses config.yaml if not provided)
+- `db_dir` (str): Folder you read the database from (default: 'database/'). If it is not the folder CAsMan keeps its databases in, the file is also copied there.
 
 **Returns:** dict with keys:
 - `success` (bool): Whether operation succeeded
 - `synced` (bool): Whether database was updated
 - `message` (str): Status message
-
-**Priority:** explicit public_url → config.yaml GitHub settings → auto-discovery
 
 ### AntennaArray Class
 
@@ -290,7 +287,7 @@ Main interface for working with antenna collections.
 
 #### Class Methods
 
-**`from_database(db_path, array_id='C', sync_first=False, public_url=None)`**
+**`from_database(db_path, array_id='C', sync_first=False)`**
 
 Load array from CAsMan database.
 
@@ -298,7 +295,6 @@ Load array from CAsMan database.
 - `db_path` (str): Path to `parts.db` file
 - `array_id` (str): Array identifier (default: 'C' for core)
 - `sync_first` (bool): If True, download database before loading (default: False)
-- `public_url` (str): Public URL for credential-free download
 
 **Returns:** `AntennaArray` object
 
@@ -746,8 +742,8 @@ grid:
 
 **Sync failed**
 - Check internet connection
-- Verify public URL in config.yaml
-- Try explicit URL: `sync_database('parts.db', public_url='...')`
+- Check `database.sync.github_owner` and `github_repo` in config.yaml
+- Try by hand: `casman database pull`
 
 ### Data Issues
 

@@ -211,3 +211,100 @@ def test_cleanup_never_deletes_a_snapshot_marked_keep(monkeypatch, tmp_path):
 
     assert manager.cleanup_old_releases(keep_count=3) == 2
     assert sorted(deleted) == [3, 4]          # the two oldest unmarked ones; 1 and 2 are kept, v1.5.1 untouched
+
+
+# ---- the automatic check used by casman.antenna ---------------------------
+
+@pytest.fixture
+def auto(setup, monkeypatch):
+    """The automatic sync wired to the fake GitHub and a fresh process state."""
+    from casman.antenna import sync as antenna_sync
+
+    manager, github, local, remote = setup
+    github.listings = 0
+    real_get = github.get
+
+    def counting_get(url, headers=None, timeout=None):
+        if url.endswith("/releases"):
+            github.listings += 1
+        return real_get(url, headers=headers, timeout=timeout)
+
+    monkeypatch.setattr(github_sync.requests, "get", counting_get)
+    monkeypatch.setattr(github_sync, "get_github_sync_manager", lambda: manager)
+    monkeypatch.setattr(antenna_sync, "_checked_this_process", False)
+    return antenna_sync, manager, github, local, remote
+
+
+def test_automatic_check_downloads_a_newer_snapshot(auto):
+    antenna_sync, manager, github, local, remote = auto
+    add_scan(remote / "assembled_casm.db", "LNA00001P1", "CXS00001P1", "2026-01-02 09:00:00")
+    github.snapshot_from(remote)
+    assert antenna_sync.sync_databases() is True
+    assert scans(local / "assembled_casm.db") == 2
+
+
+def test_automatic_check_asks_github_once_per_process_and_then_waits(auto, monkeypatch):
+    antenna_sync, manager, github, local, remote = auto
+    antenna_sync.sync_databases()
+    antenna_sync.sync_databases()
+    assert github.listings == 1                               # once per process
+
+    monkeypatch.setattr(antenna_sync, "_checked_this_process", False)   # a new process, minutes later
+    antenna_sync.sync_databases()
+    assert github.listings == 1                               # checked recently: GitHub not asked again
+
+    monkeypatch.setattr(antenna_sync, "_checked_this_process", False)
+    monkeypatch.setattr(antenna_sync, "CHECK_INTERVAL_SECONDS", 0)      # the wait is over
+    antenna_sync.sync_databases()
+    assert github.listings == 2
+
+
+def test_automatic_check_never_replaces_local_scans(auto):
+    antenna_sync, manager, github, local, remote = auto
+    add_scan(remote / "assembled_casm.db", "X", "Y", "2026-01-02 09:00:00")
+    github.snapshot_from(remote)
+    add_scan(local / "assembled_casm.db", "LNA00001P1", "CXS00001P1", "2026-01-03 09:00:00")
+    usable, updated, message = antenna_sync.update_local_databases(force_check=True)
+    assert usable and not updated and "Nothing was replaced" in message
+    assert scans(local / "assembled_casm.db") == 2
+
+
+def test_automatic_check_uses_the_local_copy_when_github_is_down(auto, monkeypatch):
+    antenna_sync, manager, github, local, remote = auto
+    monkeypatch.setattr(manager, "get_latest_release", lambda: None)
+    assert antenna_sync.sync_databases() is True
+    assert scans(local / "assembled_casm.db") == 1
+
+
+def test_sync_database_wrapper_keeps_its_contract(auto, tmp_path):
+    antenna_sync, manager, github, local, remote = auto
+    from casman.antenna import sync_database
+
+    add_scan(remote / "assembled_casm.db", "LNA00001P1", "CXS00001P1", "2026-01-02 09:00:00")
+    github.snapshot_from(remote)
+
+    same = sync_database("assembled_casm.db", str(local))           # the folder CAsMan itself uses
+    assert same["success"] is True and same["synced"] is True and "message" in same
+
+    elsewhere = tmp_path / "my_copy"
+    result = sync_database("assembled_casm.db", str(elsewhere))     # copied for the caller
+    assert result["success"] is True and scans(elsewhere / "assembled_casm.db") == 2
+
+    add_scan(elsewhere / "assembled_casm.db", "MINE", "ONLY", "2026-01-05 09:00:00")
+    kept = sync_database("assembled_casm.db", str(elsewhere))       # never clobbers the caller's records
+    assert kept["success"] is True and "left alone" in kept["message"]
+    assert scans(elsewhere / "assembled_casm.db") == 3
+
+
+def test_importing_the_package_does_not_sync(monkeypatch):
+    import importlib
+
+    def boom():
+        raise AssertionError("import must not contact GitHub")
+
+    monkeypatch.setattr(github_sync, "get_github_sync_manager", boom)
+    import casman
+    import casman.antenna
+
+    importlib.reload(casman)
+    importlib.reload(casman.antenna)

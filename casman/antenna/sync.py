@@ -1,239 +1,127 @@
 """
-Lightweight database synchronization for casman-antenna package.
+Keeping the local databases current for casman.antenna.
 
-This module provides auto-sync functionality for antenna-only users
-who install casman-antenna via pip. It automatically downloads the latest
-databases from GitHub Releases on import.
+The antenna functions read the CAsMan databases. For people who install
+only ``casman.antenna``, those databases are downloaded from the project's
+GitHub Releases into the per-user data folder; in a full checkout they are
+the project's own ``database/`` folder.
+
+There are two ways the local copy gets updated, and only two:
+
+* automatically, by :func:`sync_databases`, which the antenna functions
+  call on first use; and
+* by hand, with ``casman database pull``.
+
+Both go through ``GitHubSyncManager.download_databases``, which never
+replaces a local database that holds records the snapshot lacks.
+
+GitHub allows 60 unauthenticated requests an hour, so the automatic check
+contacts GitHub at most once every ``CHECK_INTERVAL_SECONDS`` per machine
+(and once per process). If GitHub cannot be reached the local copy is used.
 """
 
 import logging
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Tuple
 
 logger = logging.getLogger(__name__)
 
-# Cache sync results to avoid repeated attempts in same session
-_sync_attempted = False
-_sync_failed = False
+#: Minimum time between automatic checks for a newer snapshot.
+CHECK_INTERVAL_SECONDS = 600
 
-
-def sync_databases(quiet: bool = True) -> bool:
-    """
-    Synchronize databases from GitHub Releases.
-
-    This function is called automatically when the antenna module is imported.
-    It downloads the latest databases if they're not already up-to-date.
-    
-    On first failure (e.g., rate limit), subsequent calls will skip sync and use
-    local databases to avoid repeated error messages.
-
-    Args:
-        quiet: If True, suppress informational logging (keeps errors/warnings)
-
-    Returns:
-        True if sync successful or local databases are up-to-date, False otherwise
-    """
-    global _sync_attempted, _sync_failed
-    
-    # If sync already failed once, don't retry - just use local databases
-    if _sync_failed:
-        return True  # Continue with local databases
-    
-    # If sync was already attempted, don't retry
-    if _sync_attempted:
-        return True
-    
-    _sync_attempted = True
-    
-    try:
-        # Import here to avoid circular dependencies
-        from casman.database.github_sync import get_github_sync_manager
-
-        # Set logging level temporarily if quiet mode
-        if quiet:
-            original_level = logger.level
-            logger.setLevel(logging.WARNING)
-
-        try:
-            # Get sync manager
-            sync_manager = get_github_sync_manager()
-            if sync_manager is None:
-                logger.warning("Could not initialize GitHub sync manager")
-                return False
-
-            # Check if we have local databases
-            has_local_dbs = _check_local_databases(sync_manager.local_db_dir)
-
-            if not has_local_dbs:
-                # First time: Download databases
-                logger.info("First-time sync: downloading databases from GitHub...")
-                success = sync_manager.download_databases()
-
-                if not success:
-                    logger.error(
-                        "Failed to download databases. "
-                        "Please check your internet connection or download manually."
-                    )
-                    return False
-
-                logger.info("Database sync completed successfully")
-                return True
-
-            else:
-                # Check for updates (always check on import as per user request)
-                latest_release = sync_manager.get_latest_release()
-
-                if latest_release is None:
-                    # No releases found or GitHub API failed (rate limit, etc.)
-                    # Mark as failed so we don't retry
-                    _sync_failed = True
-                    # Use stale local copy (graceful degradation)
-                    logger.debug("Using local databases (GitHub API unavailable)")
-                    return True
-
-                # Check if we need to update
-                if sync_manager._is_local_up_to_date(latest_release):
-                    logger.debug("Local databases are up-to-date")
-                    return True
-
-                # Download updated databases
-                logger.info(f"Updating databases to {latest_release.release_name}...")
-                success = sync_manager.download_databases(snapshot=latest_release)
-
-                if not success:
-                    # Use stale local copy on failure
-                    logger.warning(
-                        "Failed to download database updates. Using local copy."
-                    )
-                    return True  # Still return True since we have local databases
-
-                logger.info("Database sync completed successfully")
-                return True
-
-        finally:
-            # Restore logging level
-            if quiet:
-                logger.setLevel(original_level)
-
-    except Exception as e:
-        _sync_failed = True
-        logger.error(f"Unexpected error during database sync: {e}")
-        # Try to continue with local databases if they exist
-        try:
-            from casman.database.github_sync import get_github_sync_manager
-
-            sync_manager = get_github_sync_manager()
-            if sync_manager and _check_local_databases(sync_manager.local_db_dir):
-                logger.info("Using local databases after sync error")
-                return True
-        except Exception:
-            pass
-
-        return False
+# One automatic check per process is enough.
+_checked_this_process = False
 
 
 def _check_local_databases(db_dir: Path) -> bool:
-    """
-    Check if local databases exist and are valid.
+    """True if both databases exist in ``db_dir`` and open as SQLite files."""
+    import sqlite3
 
-    Args:
-        db_dir: Database directory path
-
-    Returns:
-        True if valid databases exist, False otherwise
-    """
     try:
-        # Check for essential database files
-        parts_db = db_dir / "parts.db"
-        assembled_db = db_dir / "assembled_casm.db"
-
-        # Both databases should exist
-        if not parts_db.exists() or not assembled_db.exists():
-            return False
-
-        # Check if they're non-empty
-        if parts_db.stat().st_size == 0 or assembled_db.stat().st_size == 0:
-            return False
-
-        # Optional: Verify they're valid SQLite databases
-        import sqlite3
-
-        for db_path in [parts_db, assembled_db]:
-            try:
-                conn = sqlite3.connect(str(db_path))
-                cursor = conn.cursor()
-                cursor.execute("SELECT name FROM sqlite_master WHERE type='table';")
-                cursor.fetchall()
-                conn.close()
-            except Exception:
+        for name in ("parts.db", "assembled_casm.db"):
+            path = db_dir / name
+            if not path.exists() or path.stat().st_size == 0:
                 return False
-
+            conn = sqlite3.connect(str(path))
+            try:
+                conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+            finally:
+                conn.close()
         return True
-
     except Exception:
         return False
 
 
-def force_sync() -> bool:
-    """
-    Force download of databases from GitHub Releases.
+def _checked_recently(sync_manager) -> bool:
+    last = sync_manager.get_last_check_time()
+    if last is None:
+        return False
+    if last.tzinfo is None:
+        last = last.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - last).total_seconds() < CHECK_INTERVAL_SECONDS
 
-    This function checks if the local database is current, displays status information,
-    and only downloads if an update is available.
 
-    Returns:
-        True if sync successful or databases are up-to-date, False otherwise
+def update_local_databases(force_check: bool = False) -> Tuple[bool, bool, str]:
+    """Bring the local databases up to the latest snapshot if needed.
+
+    Returns ``(usable, updated, message)``: whether there is a local copy to
+    work with, whether a newer snapshot was downloaded just now, and what
+    happened in words. ``force_check`` asks GitHub even if it was asked
+    recently.
     """
     try:
         from casman.database.github_sync import get_github_sync_manager
 
         sync_manager = get_github_sync_manager()
         if sync_manager is None:
-            print("Could not initialize GitHub sync manager")
-            return False
+            return False, False, "GitHub sync is not configured"
 
-        print("Checking database status...")
-        
-        # Check if we have local databases
-        has_local_dbs = _check_local_databases(sync_manager.local_db_dir)
-        
-        # Get latest release info
-        latest_release = sync_manager.get_latest_release()
-        
-        if latest_release is None:
-            print("Could not fetch latest release from GitHub")
-            if has_local_dbs:
-                print("  Using local databases")
-                return True
-            return False
-        
-        print(f"Latest release: {latest_release.release_name}")
-        print(f"  Published: {latest_release.timestamp.strftime('%Y-%m-%d %H:%M:%S UTC')}")
-        print(f"  Size: {latest_release.size_bytes / (1024 * 1024):.2f} MB")
-        
-        # Check if local is up-to-date
-        if has_local_dbs and sync_manager._is_local_up_to_date(latest_release):
-            print("Local databases are already up-to-date")
-            print("  No download needed")
-            return True
-        
-        # Download needed
-        if has_local_dbs:
-            print("⟳ Downloading updated databases...")
-        else:
-            print("⟳ Downloading databases (first time)...")
-        
-        success = sync_manager.download_databases(snapshot=latest_release)
-        
-        if success:
-            print(f"Database sync completed: {latest_release.release_name}")
-        else:
-            print("Failed to download databases")
-            if has_local_dbs:
-                print("  Using existing local databases")
-                return True
-        
-        return success
+        have_local = _check_local_databases(sync_manager.local_db_dir)
+        if have_local and not force_check and _checked_recently(sync_manager):
+            return True, False, "Local databases checked recently"
 
-    except Exception as e:
-        print(f"Failed to sync databases: {e}")
-        return False
+        latest = sync_manager.get_latest_release()
+        if latest is None:
+            if have_local:
+                return True, False, "GitHub not reachable or no snapshots; using the local databases"
+            return False, False, "No database snapshot available and no local copy"
+
+        sync_manager._update_last_check()
+        if have_local and sync_manager._is_local_up_to_date(latest):
+            return True, False, "Local databases are up to date"
+
+        if sync_manager.download_databases(snapshot=latest):
+            return True, True, f"Downloaded {latest.release_name}"
+        if sync_manager.last_refusal:
+            return True, False, sync_manager.last_refusal
+        if have_local:
+            return True, False, "Download failed; using the local databases"
+        return False, False, "Download failed and there is no local copy"
+
+    except Exception as e:  # never let a sync problem stop the caller
+        logger.warning("Database sync problem: %s", e)
+        return False, False, f"Sync failed: {e}"
+
+
+def sync_databases(quiet: bool = True) -> bool:
+    """Make sure the local databases are current; called on first use.
+
+    Checks at most once per process, and contacts GitHub at most once every
+    ``CHECK_INTERVAL_SECONDS``. Returns True when there is a local copy to
+    use (freshly downloaded or not), False otherwise.
+    """
+    global _checked_this_process
+    if _checked_this_process:
+        return True
+    _checked_this_process = True
+
+    usable, updated, message = update_local_databases()
+    if updated or not usable:
+        (logger.info if usable else logger.warning)(message)
+    elif not quiet:
+        logger.info(message)
+    return usable
+
+
+__all__ = ["CHECK_INTERVAL_SECONDS", "sync_databases", "update_local_databases"]

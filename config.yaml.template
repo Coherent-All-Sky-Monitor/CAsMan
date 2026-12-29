@@ -19,10 +19,10 @@ database:
     github_owner: Coherent-All-Sky-Monitor
     github_repo: CAsMan
     # github_token: ghp_xxxxx  # Optional: Set via GITHUB_TOKEN env var (required for server-side uploads)
-    
-    # Auto-sync databases on package import (antenna module)
-    # Downloads latest databases from GitHub Releases when casman.antenna is imported
-    auto_sync_on_import: true
+
+    # casman.antenna keeps its local copy current by itself: the first antenna
+    # call in a process checks GitHub for a newer snapshot (at most once every
+    # ten minutes). `casman database pull` does the same by hand.
 
 # Barcode generation settings
 barcode:

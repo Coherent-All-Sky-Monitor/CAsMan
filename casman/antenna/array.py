@@ -617,144 +617,65 @@ class AntennaArray:
 
 
 def sync_database(
-    db_name: str = "parts.db", 
+    db_name: str = "parts.db",
     db_dir: Optional[str] = None
 ) -> dict:
-    """Download database from GitHub Releases.
-    
-    Uses the same GitHub Releases sync as the antenna module.
-    Falls back to local copy if GitHub unavailable.
-    
+    """Update the local databases from GitHub Releases if a newer snapshot exists.
+
+    This is the same update the antenna functions do by themselves on first
+    use (see :mod:`casman.antenna.sync`), asked for explicitly. If ``db_dir``
+    names a folder other than the one CAsMan keeps its databases in, the
+    named database is also copied there, unless the file already there holds
+    records the downloaded one lacks.
+
     Parameters
     ----------
     db_name : str, optional
-        Database filename to sync (default: 'parts.db')
+        Database filename (default: 'parts.db')
     db_dir : str, optional
-        Database directory (default: 'database/')
-        
+        Folder the caller reads the database from (default: 'database/')
+
     Returns
     -------
     dict
-        Sync result with keys:
-        - 'success': bool - Whether download completed
-        - 'synced': bool - Whether database was updated
-        - 'message': str - Human readable status
-        
+        - 'success': bool - a usable database is in place
+        - 'synced': bool - a newer snapshot was downloaded just now
+        - 'message': str - what happened
+
     Examples
     --------
     >>> from casman.antenna import sync_database, AntennaArray
-    >>> 
     >>> result = sync_database('parts.db')
     >>> if result['success']:
     ...     array = AntennaArray.from_database('database/parts.db')
-    >>> 
+    >>>
     >>> # Or use sync_first parameter in from_database
     >>> array = AntennaArray.from_database('database/parts.db', sync_first=True)
     """
-    from pathlib import Path
-    
-    if db_dir is None:
-        db_dir = "database"
-    
-    db_path = Path(db_dir) / db_name
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    
+    import shutil
+
+    from casman.antenna.sync import update_local_databases
+
+    usable, updated, message = update_local_databases(force_check=True)
+    if not usable:
+        return {"success": False, "synced": False, "message": message}
+
     try:
         from casman.database.github_sync import get_github_sync_manager
-        
+
         sync_manager = get_github_sync_manager()
-        if sync_manager is None:
-            return {
-                'success': False,
-                'synced': False,
-                'message': 'GitHub sync not configured'
-            }
-        
-        # Get latest release
-        latest_release = sync_manager.get_latest_release()
-        if latest_release is None:
-            # Check if we have local copy
-            from casman.antenna.sync import _check_local_databases
-            has_local = _check_local_databases(sync_manager.local_db_dir)
-            
-            if has_local:
-                # Copy from XDG to requested location
-                xdg_db_path = sync_manager.local_db_dir / db_name
-                if xdg_db_path.exists() and xdg_db_path != db_path:
-                    import shutil
-                    shutil.copy2(str(xdg_db_path), str(db_path))
-                
-                return {
-                    'success': True,
-                    'synced': False,
-                    'message': f'No GitHub Releases found, using local copy of {db_name}'
-                }
-            
-            return {
-                'success': False,
-                'synced': False,
-                'message': 'No GitHub Releases found and no local copy available'
-            }
-        
-        # Check if we have local copy in XDG directory
-        from casman.antenna.sync import _check_local_databases
-        has_local = _check_local_databases(sync_manager.local_db_dir)
-        
-        # Check if up-to-date
-        if has_local and sync_manager._is_local_up_to_date(latest_release):
-            # Copy from XDG to requested location
-            xdg_db_path = sync_manager.local_db_dir / db_name
-            if xdg_db_path.exists() and xdg_db_path != db_path:
-                import shutil
-                shutil.copy2(str(xdg_db_path), str(db_path))
-            
-            return {
-                'success': True,
-                'synced': False,
-                'message': f'{db_name} already up to date'
-            }
-        
-        # Download from GitHub
-        success = sync_manager.download_databases(snapshot=latest_release)
-        
-        if success:
-            # Copy from XDG to requested location
-            xdg_db_path = sync_manager.local_db_dir / db_name
-            if xdg_db_path.exists() and xdg_db_path != db_path:
-                import shutil
-                shutil.copy2(str(xdg_db_path), str(db_path))
-            
-            return {
-                'success': True,
-                'synced': True,
-                'message': f'Downloaded {db_name} from GitHub Releases'
-            }
-        
-        # If download failed but we have local copy
-        if has_local:
-            xdg_db_path = sync_manager.local_db_dir / db_name
-            if xdg_db_path.exists() and xdg_db_path != db_path:
-                import shutil
-                shutil.copy2(str(xdg_db_path), str(db_path))
-            
-            return {
-                'success': True,
-                'synced': False,
-                'message': f'GitHub download failed, using local copy of {db_name}'
-            }
-        
-        return {
-            'success': False,
-            'synced': False,
-            'message': 'GitHub download failed and no local copy available'
-        }
-        
+        source = (sync_manager.local_db_dir / db_name).resolve()
+        target = (Path(db_dir if db_dir is not None else "database") / db_name).resolve()
+        if source.exists() and target != source:
+            if target.exists() and sync_manager._local_only_records(target, source):
+                message += f"; {target} was left alone because it holds records the snapshot lacks"
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(str(source), str(target))
     except Exception as e:
-        return {
-            'success': False,
-            'synced': False,
-            'message': f'Sync failed: {e}'
-        }
+        return {"success": False, "synced": updated, "message": f"{message}; could not copy to {db_dir}: {e}"}
+
+    return {"success": True, "synced": updated, "message": message}
 
 
 __all__ = ["AntennaPosition", "AntennaArray", "sync_database"]
