@@ -38,7 +38,6 @@ The following documentation is automatically generated from the source code:
 
 - [Auto-Generated Web Package](auto-generated/web.md) - Scanner and visualization pages from source
 
-- [Auto-Generated Barcode Package](auto-generated/barcode.md) - Barcode package API from source
 
 - [Auto-Generated Visualization Package](auto-generated/visualization.md) - Text chain viewer from source
 

@@ -44,8 +44,8 @@ Implemented a GitHub Releases-based database synchronization system. The system 
    - Importing the package does not sync; the antenna functions call `sync_databases()` on first use
 
 3. **casman/database/connection.py**
-   - Updated `get_database_path()` to check XDG location first
-   - Path resolution order: explicit param → env vars → config.yaml → XDG → project root → cwd
+   - One rule for where the databases are, used by everything including the sync
+   - Order: explicit `db_dir` → `CASMAN_*_DB` from the environment or `config.yaml` (relative paths from the config's folder) → the checkout's `database/` → the per-user folder
 
 4. **casman/web/visualize.py**
    - Added `/admin/sync-to-github` POST route

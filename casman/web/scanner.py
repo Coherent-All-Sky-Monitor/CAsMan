@@ -20,11 +20,11 @@ from casman.assembly.connections import (
     record_assembly_events,
 )
 from casman.assembly.rules import (
-    chain_order,
     check_connection,
     check_source,
     is_snap_part,
     live_connections,
+    part_details,
     snap_input_polarization,
 )
 from casman.assembly.jumper import (
@@ -89,22 +89,6 @@ def get_part_details(part_number: str) -> Optional[Tuple[str, str]]:
 def validate_snap_part(part_number: str) -> bool:
     """Validate SNAP part number format (SNAP<chassis><slot><port>)."""
     return is_snap_part(part_number)
-
-
-def validate_connection_sequence(first_type: str, second_type: str) -> Tuple[bool, str]:
-    """Validate that connection follows the proper chain sequence.
-
-    The order comes from :func:`casman.assembly.rules.chain_order`; recording
-    a connection checks this and every other rule with ``check_connection``.
-    """
-    order = chain_order()
-    if first_type not in order or second_type not in order:
-        return False, f"Invalid part type in connection: {first_type} or {second_type}"
-    position = order.index(first_type)
-    valid_next = order[position + 1] if position + 1 < len(order) else "none"
-    if second_type != valid_next:
-        return False, f"{first_type} can only connect to {valid_next}, not {second_type}"
-    return True, ""
 
 
 def format_snap_part(chassis: int, slot: str, port: int) -> str:
@@ -519,11 +503,11 @@ def format_snap_part_route():
 @scanner_bp.route("/api/record-connection", methods=["POST"])
 def record_connection():
     """Record a new connection between two parts, if the rules allow it."""
-    data = request.json
+    data = request.json or {}
 
     try:
-        part_number = data["part_number"]
-        connected_to = data["connected_to"]
+        part_number = str(data.get("part_number") or "").strip()
+        connected_to = str(data.get("connected_to") or "").strip()
 
         # Every rule (both parts exist, chain order, polarization, one
         # connection out and one in) is checked here on the server, whatever
@@ -534,14 +518,17 @@ def record_connection():
 
         current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
+        # Types and polarizations are looked up here, whatever the page sent
+        source_type, source_pol = part_details(part_number)
+        target_type, target_pol = part_details(connected_to)
         success = record_assembly_connection(
-            part_number=data["part_number"],
-            part_type=data["part_type"],
-            polarization=data["polarization"],
+            part_number=part_number,
+            part_type=source_type,
+            polarization=str(source_pol) if source_pol else "N/A",
             scan_time=current_time,
-            connected_to=data["connected_to"],
-            connected_to_type=data["connected_to_type"],
-            connected_polarization=data["connected_polarization"],
+            connected_to=connected_to,
+            connected_to_type=target_type,
+            connected_polarization=str(target_pol) if target_pol else "N/A",
             connected_scan_time=current_time,
         )
 
@@ -882,7 +869,7 @@ def get_part_history():
                     scanned_by
                 FROM ranked
                 WHERE rn = 1
-                ORDER BY scan_time DESC
+                ORDER BY scan_time DESC, id DESC
                 """,
                 (part_number, part_number),
             )

@@ -17,12 +17,15 @@ is by ``scan_time`` and, within the same second, by ``id``.
 :func:`live_connections` is the one place that works this out.
 """
 
+import logging
 import re
 import sqlite3
 from typing import Dict, List, Optional, Tuple
 
 from casman.database.connection import get_database_path
 from casman.parts.types import load_part_types
+
+logger = logging.getLogger(__name__)
 
 #: A SNAP input as CAsMan names it: SNAP<chassis 1-4><slot A-K><ADC 00-11>.
 SNAP_PART = re.compile(r"^SNAP([1-4])([A-K])(0[0-9]|1[01])$")
@@ -91,7 +94,8 @@ def live_connections(
             events = conn.execute(query + " ORDER BY scan_time, id", params).fetchall()
         finally:
             conn.close()
-    except sqlite3.Error:
+    except sqlite3.Error as e:
+        logger.warning("Could not read connections from %s: %s", db_path, e)
         return []
 
     latest: Dict[Tuple[str, str], tuple] = {}
@@ -120,7 +124,8 @@ def part_details(part_number: str, db_dir: Optional[str] = None) -> Optional[Tup
             ).fetchone()
         finally:
             conn.close()
-    except sqlite3.Error:
+    except sqlite3.Error as e:
+        logger.warning("Could not look up part %s: %s", part_number, e)
         return None
     return (row[0], pol_of(row[1])) if row else None
 

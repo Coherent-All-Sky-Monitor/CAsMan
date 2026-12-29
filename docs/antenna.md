@@ -50,7 +50,7 @@ cd CAsMan
 pip install -e .
 ```
 
-**Dependencies:** Flask, Pillow, PyYAML, and others (~50 MB)
+**Dependencies:** Flask, NumPy, PyYAML, and others
 
 ### Option 3: Development Installation
 

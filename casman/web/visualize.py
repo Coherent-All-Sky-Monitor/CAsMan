@@ -10,13 +10,14 @@ import re
 import sqlite3
 from typing import Dict, List, Optional, Tuple
 
-from flask import Blueprint, jsonify, render_template_string, request, send_from_directory
+from flask import Blueprint, jsonify, render_template_string, request
 
 from casman.antenna.cables import coax_length_m
 from casman.assembly.rules import is_snap_part, live_connections
 from casman.web.diagnostics import summary_for as part_diagnostics_summary
 from casman.assembly.jumper import jumper_for_snap_port
 from casman.config import get_config
+from casman.database.connection import get_database_path
 
 logger = logging.getLogger(__name__)
 
@@ -46,22 +47,6 @@ def load_viz_template() -> str:
         return f.read()
 
 
-def get_all_parts() -> List[str]:
-    """Fetch all unique part numbers from the assembled_casm.db database."""
-    db_path = get_config("CASMAN_ASSEMBLED_DB", "database/assembled_casm.db")
-    if db_path is None:
-        raise ValueError("Database path for assembled_casm.db is not set.")
-    conn = sqlite3.connect(db_path)
-    c = conn.cursor()
-    c.execute(
-        "SELECT DISTINCT part_number FROM assembly UNION "
-        "SELECT DISTINCT connected_to FROM assembly"
-    )
-    parts = [row[0] for row in c.fetchall()]
-    conn.close()
-    return parts
-
-
 def _connected_rows() -> List[Tuple[str, str, Optional[str], Optional[str]]]:
     """Connections that are live now, newest first.
 
@@ -74,9 +59,7 @@ def _connected_rows() -> List[Tuple[str, str, Optional[str], Optional[str]]]:
 
     Returns (part_number, connected_to, scan_time, connected_scan_time) rows.
     """
-    db_path = get_config("CASMAN_ASSEMBLED_DB", "database/assembled_casm.db")
-    if db_path is None:
-        raise ValueError("Database path for assembled_casm.db is not set.")
+    db_path = get_database_path("assembled_casm.db")
     return [
         (c["part_number"], c["connected_to"], c["scan_time"], c["connected_scan_time"])
         for c in live_connections(db_path=db_path)
@@ -142,9 +125,7 @@ def get_duplicate_info() -> Dict[str, List[str]]:
 
 def get_last_update() -> Optional[str]:
     """Get the latest timestamp from the database."""
-    db_path = get_config("CASMAN_ASSEMBLED_DB", "database/assembled_casm.db")
-    if db_path is None:
-        raise ValueError("Database path for assembled_casm.db is not set.")
+    db_path = get_database_path("assembled_casm.db")
     conn = sqlite3.connect(db_path)
     c = conn.cursor()
     c.execute(
@@ -773,15 +754,6 @@ def build_position_detail(
 # ============================================================================
 # ROUTES
 # ============================================================================
-
-
-@visualize_bp.route("/static/<path:filename>")
-def visualize_static(filename):
-    """Serve static files for visualization (fonts, etc.)."""
-    static_dir = os.path.join(
-        os.path.dirname(__file__), "..", "..", "scripts", "static"
-    )
-    return send_from_directory(static_dir, filename)
 
 
 @visualize_bp.route("/", methods=["GET", "POST"])

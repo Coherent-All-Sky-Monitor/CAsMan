@@ -152,28 +152,3 @@ def get_part_info(part_number: str) -> Optional[Dict[str, str]]:
     }
 
 
-def normalize_part_number(part_number: str) -> Optional[str]:
-    """
-    Normalize a part number to standard format.
-
-    Parameters
-    ----------
-    part_number : str
-        The part number to normalize
-
-    Returns
-    -------
-    Optional[str]
-        Normalized part number or None if invalid
-    """
-    part_info = get_part_info(part_number)
-    if not part_info:
-        return None
-
-    # Ensure consistent formatting: {PREFIX}{NUMBER}P{POLARIZATION}
-    polarization_suffix = (
-        part_info["polarization"][1:]
-        if part_info["polarization"].startswith("P")
-        else part_info["polarization"]
-    )
-    return f"{part_info['prefix']}{part_info['number']}P{polarization_suffix}"

@@ -1,8 +1,19 @@
 """
-Database connection utilities for CAsMan.
+Where the CAsMan databases live.
 
-This module provides utilities for database path resolution.
-Supports both local project databases and synced XDG user databases.
+There is one rule, and everything (the web app, the command line,
+``casman.antenna``, the GitHub sync) follows it through this module:
+
+1. A folder passed in by the caller (``db_dir``), as tests do.
+2. ``CASMAN_PARTS_DB`` / ``CASMAN_ASSEMBLED_DB``, from the environment or
+   from ``config.yaml``. A relative path in ``config.yaml`` is taken from
+   the folder ``config.yaml`` is in (the checkout), never from the folder
+   the command happens to be run in.
+3. In a CAsMan checkout (the code runs from a folder that has
+   ``pyproject.toml`` and ``database/``): that ``database/`` folder.
+4. Otherwise (``casman`` installed as a package, for ``casman.antenna``):
+   the per-user folder ``~/.local/share/casman/databases/`` (or under
+   ``$XDG_DATA_HOME``), which the GitHub sync fills.
 """
 
 import os
@@ -11,73 +22,68 @@ from typing import Optional
 
 from casman.config import get_config
 
+_SETTINGS = {"parts.db": "CASMAN_PARTS_DB", "assembled_casm.db": "CASMAN_ASSEMBLED_DB"}
+
+
+def project_root() -> Optional[Path]:
+    """The CAsMan checkout this code runs from, or None for an installed package."""
+    root = Path(__file__).resolve().parent.parent.parent
+    if (root / "pyproject.toml").exists() and (root / "database").is_dir():
+        return root
+    return None
+
+
+def user_database_dir() -> Path:
+    """The per-user database folder used outside a checkout."""
+    base = os.environ.get("XDG_DATA_HOME")
+    return (Path(base) if base else Path.home() / ".local" / "share") / "casman" / "databases"
+
+
+def _configured_path(db_name: str) -> Optional[Path]:
+    """Rule 2: the path set for this database in the environment or config.yaml."""
+    setting = _SETTINGS.get(db_name)
+    if setting is None:
+        return None
+    if os.environ.get(setting):
+        return Path(os.environ[setting])
+    value = get_config(setting)
+    if not value:
+        return None
+    path = Path(str(value))
+    if not path.is_absolute():
+        path = Path(get_config_dir()) / path
+    return path
+
+
+def get_config_dir() -> str:
+    """Folder that ``config.yaml`` is read from."""
+    from casman.config import _CONFIG_PATH
+
+    return os.path.dirname(os.path.abspath(_CONFIG_PATH))
+
+
+def database_dir() -> Path:
+    """The folder the databases are in when the caller names none (rules 2-4)."""
+    configured = _configured_path("parts.db")
+    if configured is not None:
+        return configured.parent
+    root = project_root()
+    return root / "database" if root is not None else user_database_dir()
+
 
 def get_database_path(db_name: str, db_dir: Optional[str] = None) -> str:
-    """
-    Get the full path to a database file.
-
-    Path resolution order:
-    1. Explicit db_dir parameter (for tests/custom setups)
-    2. Environment variables (CASMAN_PARTS_DB, CASMAN_ASSEMBLED_DB)
-    3. config.yaml settings (CASMAN_PARTS_DB, CASMAN_ASSEMBLED_DB)
-    4. XDG user data directory (~/.local/share/casman/databases/) - preferred for casman.antenna
-    5. Project root database directory (a full CAsMan checkout: pyproject.toml,
-       a casman/ package and the database file)
+    """Full path of a database file, by the rule in the module docstring.
 
     Parameters
     ----------
     db_name : str
-        Name of the database file.
+        ``parts.db`` or ``assembled_casm.db``.
     db_dir : str, optional
-        Custom database directory. If not provided, uses automatic resolution.
-
-    Returns
-    -------
-    str
-        Full path to the database file.
+        Folder to use instead of the configured one.
     """
-
-    # If db_dir is explicitly provided, use it directly (for tests and custom setups)
     if db_dir is not None:
         return os.path.join(db_dir, db_name)
-
-    # Use config loader for environment variable or config.yaml override
-    if db_name == "parts.db":
-        config_path = get_config("CASMAN_PARTS_DB")
-        if config_path is not None:
-            return str(config_path)
-    elif db_name == "assembled_casm.db":
-        config_path = get_config("CASMAN_ASSEMBLED_DB")
-        if config_path is not None:
-            return str(config_path)
-
-    # Default to XDG user data directory for casman.antenna usage
-    # This is the primary location for synced databases
-    xdg_data_home = os.environ.get("XDG_DATA_HOME")
-    if xdg_data_home:
-        xdg_db_dir = Path(xdg_data_home) / "casman" / "databases"
-    else:
-        xdg_db_dir = Path.home() / ".local" / "share" / "casman" / "databases"
-
-    xdg_db_path = xdg_db_dir / db_name
-    if xdg_db_path.exists():
-        return str(xdg_db_path)
-    
-    # Always fallback to XDG path (sync_databases will populate it)
-    # BUT: if we're in the full project (has pyproject.toml with casman project),
-    # use project database instead for web app and server usage
-    current_dir = os.path.dirname(os.path.abspath(__file__))
-    while current_dir != os.path.dirname(current_dir):  # Stop at filesystem root
-        pyproject_path = os.path.join(current_dir, "pyproject.toml")
-        project_db = os.path.join(current_dir, "database", db_name)
-        
-        # Use project database if we're in a full CAsMan project directory
-        if os.path.exists(pyproject_path) and os.path.exists(project_db):
-            # Check if this is a CAsMan project (has casman/ directory)
-            if os.path.exists(os.path.join(current_dir, "casman")):
-                return project_db
-        
-        current_dir = os.path.dirname(current_dir)
-
-    # For pip-installed casman.antenna, always use XDG path
-    return str(xdg_db_path)
+    configured = _configured_path(db_name)
+    if configured is not None:
+        return str(configured)
+    return str(database_dir() / db_name)

@@ -173,7 +173,6 @@ def add_parts_interactive() -> None:
             )
             for part_number in new_parts:
                 print(f"  {part_number}")
-            print(f"Barcodes generated in barcodes/{part_type}/ directory.")
 
         if len(part_types_to_add) > 1:
             print(

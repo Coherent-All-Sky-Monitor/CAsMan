@@ -11,7 +11,6 @@ import sys
 import argcomplete
 
 from .assembly_commands import cmd_scan
-from .barcode_commands import cmd_barcode
 from .database_commands import cmd_database
 from .parts_commands import cmd_parts
 from .utils import (
@@ -66,8 +65,6 @@ def main() -> None:
         "    └─ --visualize-only        Enable only visualization interface\n"
         "    └─ --port <port>           Custom port (default: 5000 dev, 8000 prod)\n"
         "    └─ --workers <n>           Number of Gunicorn workers (production mode)\n"
-        "  barcode    - Generate barcodes and printable pages for part identification\n"
-        "    └─ printpages  Generate printable barcode pages for labeling\n"
         "  completion - Show shell completion setup instructions\n\n"
         "Use 'casman <command> --help' for detailed help on any command.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -85,7 +82,6 @@ def main() -> None:
         "database": "Database operations - clear, print, load data, GitHub sync",
         "visualize": "Visualize assembly chains and connections",
         "web": "Launch web application - scanner and/or visualization",
-        "barcode": "Generate barcodes and printable pages",
         "completion": "Shell completion setup instructions",
     }
 
@@ -105,8 +101,6 @@ def main() -> None:
             cmd_visualize()
         elif command == "web":
             cmd_web()
-        elif command == "barcode":
-            cmd_barcode()
         elif command == "completion":
             show_completion_help()
         else:
@@ -134,8 +128,6 @@ def main() -> None:
             cmd_visualize()
         elif command == "web":
             cmd_web()
-        elif command == "barcode":
-            cmd_barcode()
         elif command == "completion":
             show_completion_help()
         else:
@@ -165,8 +157,6 @@ def main() -> None:
         cmd_visualize()
     elif command == "web":
         cmd_web()
-    elif command == "barcode":
-        cmd_barcode()
     elif command == "completion":
         show_completion_help()
     else:

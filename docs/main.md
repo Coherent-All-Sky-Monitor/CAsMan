@@ -2,7 +2,7 @@
 
 # CAsMan - CASM Assembly Manager
 
-A comprehensive toolkit for managing and visualizing CASM (Coherent All-Sky Monitor) assembly processes. CAsMan provides CLI tools for part management, barcode generation, assembly tracking with connection validation, and interactive visualization.
+A comprehensive toolkit for managing and visualizing CASM (Coherent All-Sky Monitor) assembly processes. CAsMan provides CLI tools for part management, assembly tracking with connection validation, and interactive visualization.
 
 ## Assembly Chain Validation
 
@@ -162,9 +162,6 @@ casman web --mode prod               # Launch production server with Gunicorn
 casman web --scanner-only            # Launch scanner interface only (port 5000)
 casman web --visualize-only          # Launch visualization interface only (port 5000)
 
-# Barcode generation
-casman barcode printpages --part-type ANTENNA --start-number 1 --end-number 100
-
 # Database synchronization (GitHub Releases)
 casman database pull                 # Download latest database from GitHub
 casman database push                 # Upload database to GitHub (requires token)
@@ -200,7 +197,7 @@ casman database push
 
 **Features:**
 - Public download access (no credentials needed)
-- Downloads to project `database/` directory (full install) or XDG location (standalone antenna module)
+- Downloads to the checkout's `database/` folder, or to `~/.local/share/casman/databases/` when only the package is installed
 - Automatic timestamped backups before overwriting databases
 - Version control via GitHub Releases
 - Offline-capable operation
@@ -224,7 +221,7 @@ casman database print                # Display assembly database in tables
 
 ### Part Management
 
-Interactive part creation with automatic numbering and barcode generation:
+Interactive part creation with automatic numbering (labels are printed with the label maker's own tools, not by CAsMan):
 
 ```bash
 casman parts add    # Choose part type (ANTENNA, LNA, COAXSHORT, COAXLONG, BACBOARD) or ALL
@@ -234,7 +231,7 @@ casman parts add    # Choose part type (ANTENNA, LNA, COAXSHORT, COAXLONG, BACBO
 - ANTENNA (ANT), LNA (LNA), COAXSHORT (CXS), COAXLONG (CXL), BACBOARD (BAC)
 - Option to add all types at once
 - Specify quantity and polarization (1 or 2)
-- Automatic part numbering and barcode generation
+- Automatic part numbering
 
 ### SNAP Board Configuration
 
@@ -533,8 +530,7 @@ casman/
 │   ├── diagnostics.py       # LNA / backboard bench-test data from the commissioning site
 │   └── server.py            # Development and production servers
 ├── templates/               # HTML for the pages above
-├── parts/                   # Part numbers: generation, search, validation, types
-├── barcode/                 # Barcode images and print pages
+├── parts/                   # Part numbers: generation, validation, types
 ├── visualization/           # Text (ASCII) chain view for the command line
 └── cli/                     # The `casman` command and its subcommands
 
@@ -561,8 +557,6 @@ Settings live in `config.yaml` (copy `config.yaml.template`). Besides the part t
 - `grid.core.enu_reference:` the origin for east/north/up coordinates
 - `users:` a map from sign-in email to the name recorded with scans
 - `commissioning.base_url:` where the LNA / backboard bench-test data is read from
-
-Barcodes are generated in the `barcodes/` directory, organized by part type.
 
 ## Part Types
 
@@ -621,13 +615,14 @@ python -m casman.cli --help
 
 ### Core Dependencies
 
-- **Pillow** - Image processing for barcode generation
-
-- **python-barcode** - Barcode generation library
+- **PyYAML** - Configuration file
+- **requests** - Database snapshots on GitHub, bench-test data from the commissioning site
 
 ### Optional Dependencies
 
-- **Flask** - Used by standalone web visualization scripts
+- **NumPy** - `casman.antenna` index maps
+- **Flask**, **flask-cors**, **gunicorn** - The web app
+- **argcomplete** - Shell completion for the `casman` command
 
 ### Development Dependencies
 

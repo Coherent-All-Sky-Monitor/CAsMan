@@ -679,11 +679,11 @@
       <div class="duplicates-container">
         {% for part, entries in duplicates.items() %}
         <div class="duplicate-part">
-          <h3 style="color: red; font-weight: bold;">Part {{ part }} has {{ entries|length }} database entries:</h3>
+          <h3 style="color: red; font-weight: bold;">Part {{ part }} has {{ entries|length }} parts connected into it:</h3>
           <ul>
             {% for entry in entries %}
             <li class="monospace">
-              {{ loop.index }}. FRM: {{ entry[1] }}, NXT: {{ entry[2] }}, connects to: {{ entry[0] }}
+              {{ loop.index }}. {{ entry }} → {{ part }}
             </li>
             {% endfor %}
           </ul>

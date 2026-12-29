@@ -71,29 +71,20 @@ class GitHubSyncManager:
             repo_owner: GitHub repository owner (e.g., "Coherent-All-Sky-Monitor")
             repo_name: GitHub repository name (e.g., "CAsMan")
             github_token: Optional GitHub personal access token (required for uploads)
-            local_db_dir: Local database directory (defaults to XDG standard location)
+            local_db_dir: Local database directory (default: casman.database.connection.database_dir())
         """
         self.repo_owner = repo_owner
         self.repo_name = repo_name
         self.github_token = github_token
         self.api_base = f"https://api.github.com/repos/{repo_owner}/{repo_name}"
 
-        # Determine local database directory
+        # Where the databases live: the one rule in casman.database.connection
         if local_db_dir:
             self.local_db_dir = Path(local_db_dir)
         else:
-            # Prefer project database directory when running in full project environment
-            project_db_dir = self._detect_project_db_dir()
-            if project_db_dir is not None:
-                self.local_db_dir = project_db_dir
-            else:
-                # Fallback to XDG standard location: ~/.local/share/casman/databases/
-                xdg_data_home = os.environ.get("XDG_DATA_HOME")
-                if xdg_data_home:
-                    base_dir = Path(xdg_data_home)
-                else:
-                    base_dir = Path.home() / ".local" / "share"
-                self.local_db_dir = base_dir / "casman" / "databases"
+            from casman.database.connection import database_dir
+
+            self.local_db_dir = database_dir()
 
         self.local_db_dir.mkdir(parents=True, exist_ok=True)
 
@@ -103,33 +94,6 @@ class GitHubSyncManager:
         # Track last sync check
         self.last_check_file = self.local_db_dir / ".last_sync_check"
         self.metadata_file = self.local_db_dir / ".sync_metadata.json"
-
-    def _detect_project_db_dir(self) -> Optional[Path]:
-        """
-        Detect the project's database directory by scanning upward for a repository root
-        that contains both 'pyproject.toml' and a 'database' folder.
-
-        Returns:
-            Path to project database directory if found, else None.
-        """
-        try:
-            current = Path(__file__).resolve()
-            for parent in [current.parent] + list(current.parents):
-                # Go up to possible repo root (two levels above casman/database)
-                # and check for pyproject.toml and database directory
-                # We consider both parent and its parents during the walk
-                repo_root = parent
-                pyproject = repo_root / "pyproject.toml"
-                database_dir = repo_root / "database"
-                if pyproject.exists() and database_dir.exists() and database_dir.is_dir():
-                    return database_dir
-            # Also check CWD fallback
-            cwd_db = Path(os.getcwd()) / "database"
-            if (Path(os.getcwd()) / "pyproject.toml").exists() and cwd_db.exists():
-                return cwd_db
-        except Exception:
-            pass
-        return None
 
     def _get_headers(self, include_auth: bool = False) -> Dict[str, str]:
         """Get HTTP headers for GitHub API requests."""
@@ -415,7 +379,8 @@ class GitHubSyncManager:
             cursor.fetchall()
             conn.close()
             return True
-        except Exception:
+        except Exception as e:
+            logger.warning("%s is not a usable SQLite database: %s", file_path, e)
             return False
 
     def _is_local_up_to_date(self, remote_snapshot: DatabaseSnapshot) -> bool:
@@ -430,7 +395,8 @@ class GitHubSyncManager:
             local_timestamp = datetime.fromisoformat(local_metadata.get("timestamp", ""))
             return local_timestamp >= remote_snapshot.timestamp
 
-        except Exception:
+        except Exception as e:  # unreadable record: treat the local copy as not current
+            logger.warning("Could not read the sync record %s: %s", self.metadata_file, e)
             return False
 
     def _save_sync_metadata(self, snapshot: DatabaseSnapshot):
@@ -455,8 +421,8 @@ class GitHubSyncManager:
             if self.last_check_file.exists():
                 with open(self.last_check_file, "r") as f:
                     return datetime.fromisoformat(f.read().strip())
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning("Could not read %s: %s", self.last_check_file, e)
         return None
 
     def create_release(

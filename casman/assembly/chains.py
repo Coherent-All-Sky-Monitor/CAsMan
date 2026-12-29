@@ -1,8 +1,5 @@
 """
-Assembly chain building and analysis functionality.
-
-This module handles building connection chains from assembly data
-and provides analysis functions for understanding assembly relationships.
+Assembly chains: which part feeds which, and the chains printed as text.
 """
 
 import logging
@@ -15,13 +12,7 @@ logger = logging.getLogger(__name__)
 
 def build_connection_chains(db_dir: Optional[str] = None) -> Dict[str, List[str]]:
     """
-    Build a dictionary mapping each part to its connected parts.
-
-    Returns
-    -------
-    Dict[str, List[str]]
-        Dictionary where keys are part numbers and values are lists
-        of connected part numbers.
+    Build a dictionary mapping each part to the parts it is connected to.
 
     Examples
     --------
@@ -29,29 +20,53 @@ def build_connection_chains(db_dir: Optional[str] = None) -> Dict[str, List[str]
     >>> print(chains.get('ANT00001P1', []))
     ['LNA00001P1']
     """
-    connections = get_assembly_connections(db_dir)
     chains: Dict[str, List[str]] = {}
-
-    for part_number, connected_to, _, _, _ in connections:
-        if part_number not in chains:
-            chains[part_number] = []
-        if connected_to and connected_to not in chains[part_number]:
-            chains[part_number].append(connected_to)
-
+    for part_number, connected_to, _, _, _ in get_assembly_connections(db_dir):
+        targets = chains.setdefault(part_number, [])
+        if connected_to and connected_to not in targets:
+            targets.append(connected_to)
     return chains
+
+
+def chain_lines(chains: Dict[str, List[str]]) -> List[str]:
+    """Every chain as one line of text, ``A ---> B ---> C``.
+
+    A line starts at a part nothing feeds and follows the connections to a
+    part that feeds nothing. Nothing recorded is left out:
+
+    * a part that feeds two parts gives two lines, one per branch;
+    * a part fed by two parts appears on both of their lines;
+    * connections that run in a circle are printed once round, ending
+      ``---> A (loop)``.
+
+    Lines are in order of their starting part.
+    """
+    fed = {target for targets in chains.values() for target in targets}
+    lines: List[str] = []
+    seen = set()
+
+    def follow(path: List[str]) -> None:
+        seen.add(path[-1])
+        targets = chains.get(path[-1], [])
+        if not targets:
+            lines.append(" ---> ".join(path))
+        for target in targets:
+            if target in path:      # back where we have been: a loop
+                lines.append(" ---> ".join(path + [target]) + " (loop)")
+            else:
+                follow(path + [target])
+
+    for start in sorted(part for part in chains if part not in fed):
+        follow([start])
+    for part in sorted(chains):     # what is left can only be loops with no start
+        if part not in seen:
+            follow([part])
+    return lines
 
 
 def print_assembly_chains(db_dir: Optional[str] = None) -> None:
     """
-    Print all assembly chains in a readable format.
-
-    Parameters
-    ----------
-    db_dir : str, optional
-        Custom database directory. If not provided, uses the project root's database directory.
-
-    This function builds connection chains and prints them in a tree-like
-    structure showing how parts are connected to each other.
+    Print all assembly chains, one per line.
 
     Examples
     --------
@@ -62,55 +77,12 @@ def print_assembly_chains(db_dir: Optional[str] = None) -> None:
     ANT00002P1 ---> LNA00002P1
     """
     chains = build_connection_chains(db_dir)
-
     if not chains:
         print("No assembly connections found.")
         return
 
     print("Assembly Chains:")
     print("=" * 88)
-
-    # Track which parts have been printed to avoid duplicates
-    printed_parts = set()
-
-    # Find starting points (parts that aren't connected to by others)
-    all_connected_parts = set()
-    for connected_list in chains.values():
-        all_connected_parts.update(connected_list)
-
-    starting_parts = [part for part in chains.keys() if part not in all_connected_parts]
-
-    # If no clear starting points, use all parts
-    if not starting_parts:
-        starting_parts = list(chains.keys())
-
-    # Print chains starting from each starting point
-    for start_part in starting_parts:
-        if start_part in printed_parts:
-            continue
-
-        # Use BFS to find all connected parts
-        chain_queue = [[start_part]]
-
-        while chain_queue:
-            chain = chain_queue.pop(0)
-            current_part = chain[-1]
-
-            if current_part in printed_parts:
-                continue
-
-            printed_parts.add(current_part)
-
-            # Get connected parts
-            next_parts = chains.get(current_part, [])
-
-            if not next_parts:
-                # If there are no further connections, print the chain
-                print(" ---> ".join(chain))
-            else:
-                # Extend the chain for each connected part
-                for next_part in next_parts:
-                    if next_part not in printed_parts:
-                        chain_queue.append(chain + [next_part])
-
+    for line in chain_lines(chains):
+        print(line)
     print("-" * 88)

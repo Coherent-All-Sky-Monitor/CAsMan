@@ -26,14 +26,17 @@ CAsMan uses **SQLite** databases to manage parts inventory, assembly tracking, a
 
 ### Database Location
 
-Default location:
-- XDG data directory (`~/.local/share/casman/databases/`) if present
-- Otherwise the project `database/` directory
+One rule decides where the databases are, for the web app, the command line,
+`casman.antenna` and the GitHub sync alike (`casman/database/connection.py`):
 
-Can be customized via:
-- Environment variables: `CASMAN_PARTS_DB`, `CASMAN_ASSEMBLED_DB`
-- Configuration file: `config.yaml`
-- Command-line parameter in functions
+1. A folder passed in by the caller (`db_dir=`).
+2. `CASMAN_PARTS_DB` / `CASMAN_ASSEMBLED_DB`, from the environment or from
+   `config.yaml`. A relative path in `config.yaml` is taken from the folder
+   `config.yaml` is in, not from the folder a command is run in.
+3. In a CAsMan checkout: its `database/` folder.
+4. Otherwise (`casman` installed as a package, for `casman.antenna`): the
+   per-user folder `~/.local/share/casman/databases/` (or under
+   `$XDG_DATA_HOME`), which the GitHub sync fills.
 
 ---
 
@@ -562,169 +565,11 @@ For database administrators who need to upload:
 
 ## Download Location
 
-Downloaded databases are stored in:
-- **macOS/Linux**: `~/.local/share/casman/databases/`
-- **Windows**: `%LOCALAPPDATA%\casman\databases\`
-
-The `AntennaArray.from_database()` method with `sync_first=True` will:
-1. Check if database exists locally
-2. If not found, download from latest GitHub Release
-3. Extract to the appropriate local directory
-4. Load the database for use
-
----
-
-### System Architecture
-
-The sync system provides database distribution via GitHub Releases:
-
-```
-┌────────────────────────────────────┐
-│  Local Databases                   │
-│  - parts.db (~340 KB)              │
-│  - assembled_casm.db (~10 MB)      │
-│  - Located in project database/    │
-└────────────────────────────────────┘
-         ↕ Upload (requires GitHub token)
-┌────────────────────────────────────┐
-│  GitHub Releases                   │
-│  - Public download access          │
-│  - Versioned releases              │
-│  - Tag-based organization          │
-└────────────────────────────────────┘
-         ↕ Download (public, no auth)
-┌────────────────────────────────────┐
-│  Field Sites / Remote Users        │
-│  - ~/.local/share/casman/databases │
-│  - Offline-capable                 │
-└────────────────────────────────────┘
-```
-
----
-
-## Summary
-
-### Quick Actions
-
-**Setup** (1 minute):
-```bash
-casman database pull
-```
-
-**Daily Use**:
-- Work normally with local databases
-- `casman database pull` to get latest version when needed
-- Databases auto-sync when using `AntennaArray.from_database(..., sync_first=True)`
-
-**For Database Administrators**:
-```bash
-# Upload updated database
-export GITHUB_TOKEN="your-token"
-casman database push
-```
-=======
-
-
-
-#### 1. Download Latest Database
-
-```bash
-# Download latest database from GitHub
-casman database pull
-
-# Force re-download even if up-to-date
-casman database pull --force
-```
-
-This downloads the latest database release from GitHub to your project `database/` directory (full install) or `~/.local/share/casman/databases/` (standalone antenna module). Creates automatic timestamped backups before overwriting existing files.
-
-**It will not destroy local records.** Before replacing anything, the download is compared with the local databases. If the local ones hold scans, notes, positions or parts that the snapshot lacks, nothing is replaced and the command says what would have been lost. Push first, or use `--force` to discard the local records (a backup is still made).
-
-**Snapshots that are never deleted.** `casman database push` keeps the ten newest snapshots on GitHub and deletes older ones, except any whose release title or description contains `[keep]`. Mark a snapshot by editing its release on GitHub.
-
-A push records itself, so the machine that pushed knows it already has that snapshot.
-
-#### 2. Restore from Backups (if needed)
-
-```bash
-# Restore both databases from latest backups
-casman database restore --latest
-
-# Restore only parts.db
-casman database restore --latest --parts
-
-# Restore only assembled_casm.db
-casman database restore --latest --assembled
-```
-
-
-#### 3. Check Sync Status
-
-```bash
-casman database status
-```
-
-Shows:
-- Current GitHub Release version
-- Local database status and sizes
-- Download location
-- Last sync check time
-
-#### 4. Verify Setup
-
-The `AntennaArray` class can automatically sync on initialization:
-
-```python
-from casman.antenna import AntennaArray
-
-# Automatically downloads latest database if needed
-array = AntennaArray.from_database(
-    'database/parts.db',
-    sync_first=True  # Downloads from GitHub if not present locally
-)
-```
-
-
-
-### CLI Commands Reference
-
-| Command | Description | Authentication Required |
-|---------|-------------|-------------------------|
-| `casman database pull` | Download latest database from GitHub | No |
-| `casman database push` | Upload database to GitHub Releases | Yes (GitHub token) |
-| `casman database status` | Show sync status and GitHub Release info | No |
-
-### GitHub Authentication (Upload Only)
-
-For database administrators who need to upload:
-
-1. **Create GitHub Personal Access Token**:
-   - Go to GitHub Settings → Developer settings → Personal access tokens
-   - Generate new token with `repo` scope
-
-2. **Set Environment Variable**:
-   ```bash
-   export GITHUB_TOKEN="your-github-token"
-   ```
-
-3. **Upload Database**:
-   ```bash
-   casman database push
-   ```
-
----
-
-## Download Location
-
-Downloaded databases are stored in:
-- **macOS/Linux**: `~/.local/share/casman/databases/`
-- **Windows**: `%LOCALAPPDATA%\casman\databases\`
-
-The `AntennaArray.from_database()` method with `sync_first=True` will:
-1. Check if database exists locally
-2. If not found, download from latest GitHub Release
-3. Extract to the appropriate local directory
-4. Load the database for use
+Snapshots are downloaded to the folder given by the rule under
+[Database Location](#database-location): the checkout's `database/` folder,
+or `~/.local/share/casman/databases/` when only the package is installed.
+The antenna functions check for a newer snapshot on first use
+(`casman.antenna.sync_databases()`); `casman database pull` does it by hand.
 
 ---
 

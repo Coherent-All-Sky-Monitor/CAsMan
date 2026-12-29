@@ -5,6 +5,7 @@ Provides simple configuration management with:
 - Environment variable overrides
 """
 
+import logging
 import os
 from pathlib import Path
 from typing import Any
@@ -15,15 +16,21 @@ import yaml
 _CONFIG_PATH = os.path.join(Path(__file__).parent.parent.parent, "config.yaml")
 
 
-# Load configuration on module import (legacy behavior)
-try:
-    with open(_CONFIG_PATH, "r", encoding="utf-8") as f:
-        data = yaml.safe_load(f)
+# Load configuration on module import. No config.yaml is normal (an install
+# of casman.antenna alone has none): the defaults apply. A config.yaml that
+# is there but cannot be read is a mistake worth hearing about.
+_CONFIG: dict = {}
+if os.path.exists(_CONFIG_PATH):
+    try:
+        with open(_CONFIG_PATH, "r", encoding="utf-8") as f:
+            data = yaml.safe_load(f)
         if not isinstance(data, dict):
             raise ValueError("config.yaml must contain a top-level dictionary")
         _CONFIG = data
-except Exception:
-    _CONFIG = {}
+    except Exception as e:
+        logging.getLogger(__name__).warning(
+            "Could not read %s (%s); using the built-in defaults", _CONFIG_PATH, e
+        )
 
 
 def get_config(key: str, default: Any = None) -> Any:

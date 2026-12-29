@@ -15,7 +15,7 @@ authors = [
 maintainers = [
     {name = "Pranav Sanghavi", email = "prnv.snghv@gmail.com"}
 ]
-keywords = ["assembly", "barcode", "visualization", "radio astronomy", "tracking"]
+keywords = ["assembly", "visualization", "radio astronomy", "tracking"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Science/Research",
@@ -45,10 +45,6 @@ web = [
     "flask-cors>=3.0.0",
     "gunicorn>=21.0.0",
 ]
-barcode = [
-    "pillow>=8.0.0",
-    "python-barcode>=0.13.0",
-]
 cli = [
     "argcomplete>=1.12.0",
 ]
@@ -58,8 +54,6 @@ full = [
     "flask>=2.0.0",
     "flask-cors>=3.0.0",
     "gunicorn>=21.0.0",
-    "pillow>=8.0.0",
-    "python-barcode>=0.13.0",
     "argcomplete>=1.12.0",
 ]
 dev = [
@@ -115,11 +109,4 @@ filterwarnings = [
 python_version = "3.8"
 
 [mypy-argcomplete]
-ignore_missing_imports = true
-
-[[tool.mypy.overrides]]
-module = [
-    "barcode.*",
-    "PIL.*",
-]
 ignore_missing_imports = true

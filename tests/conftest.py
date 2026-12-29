@@ -25,8 +25,3 @@ def set_casman_db_env_vars(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setenv("CASMAN_PARTS_DB", parts_db)
     monkeypatch.setenv("CASMAN_ASSEMBLED_DB", assembled_db)
     monkeypatch.setenv("CASMAN_DATABASE_DIR", temp_dir)
-
-    # Also redirect barcode directory to temp
-    barcode_test_dir = os.path.join(temp_dir, "barcodes")
-    os.makedirs(barcode_test_dir, exist_ok=True)
-    monkeypatch.setenv("CASMAN_BARCODE_DIR", barcode_test_dir)

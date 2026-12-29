@@ -8,10 +8,11 @@ This module provides CLI commands for database operations including:
 
 import argparse
 import sys
+from typing import Optional
 
 import argcomplete
 
-from ..config import get_config
+from ..database.connection import get_database_path
 
 
 def cmd_database() -> None:
@@ -280,7 +281,6 @@ def cmd_database_clear(parser: argparse.ArgumentParser, remaining_args: list) ->
     import os
     import sqlite3
 
-    from ..database.connection import get_database_path
 
     def print_stop_sign() -> None:
         """Print a full color enhanced ASCII stop sign to the terminal."""
@@ -308,7 +308,7 @@ def cmd_database_clear(parser: argparse.ArgumentParser, remaining_args: list) ->
         )
         print(stop_sign)
 
-    def clear_parts_db_local(db_dir: str) -> None:
+    def clear_parts_db_local(db_dir: Optional[str]) -> None:
         """Clear the parts database by deleting all records."""
         db_path = get_database_path("parts.db", db_dir)
         if not os.path.exists(db_path):
@@ -347,7 +347,7 @@ def cmd_database_clear(parser: argparse.ArgumentParser, remaining_args: list) ->
 
     def clear_assembled_db_local() -> None:
         """Clear all records from the assembled_casm.db database after double confirmation."""
-        db_path = get_config("CASMAN_ASSEMBLED_DB", "database/assembled_casm.db")
+        db_path = get_database_path("assembled_casm.db")
         if db_path is None:
             print("Error: Database path could not be determined from config.")
             sys.exit(1)
@@ -394,11 +394,8 @@ def cmd_database_clear(parser: argparse.ArgumentParser, remaining_args: list) ->
         clear_parts = args.parts
         clear_assembled = args.assembled
 
-    # Use database directory
-    db_dir = "database"
-
     if clear_parts:
-        clear_parts_db_local(db_dir)
+        clear_parts_db_local(None)
     if clear_assembled:
         clear_assembled_db_local()
 
@@ -446,7 +443,10 @@ def cmd_database_print(parser: argparse.ArgumentParser, remaining_args: list) ->
                         "conn_pol",
                         "Finish time",
                         "status",
+                        "by",
                     ]
+                    # any column added later is shown under its own name
+                    abbr_names += [n[:8] for n in col_names[len(abbr_names):]]
                 else:
 
                     def abbr(s: str) -> str:
@@ -503,7 +503,7 @@ def cmd_database_print(parser: argparse.ArgumentParser, remaining_args: list) ->
                 print("  (No entries in this table)\n")
         conn.close()
 
-    assembled_db_path = get_config("CASMAN_ASSEMBLED_DB", "database/assembled_casm.db")
+    assembled_db_path = get_database_path("assembled_casm.db")
     if assembled_db_path is None:
         print("Error: Could not determine path to assembled_casm.db")
         sys.exit(1)
@@ -631,7 +631,6 @@ def cmd_database_push(parser: argparse.ArgumentParser, remaining_args: list) -> 
 
     from pathlib import Path
 
-    from ..database.connection import get_database_path
     from ..database.github_sync import get_github_sync_manager
 
     print("Pushing databases to GitHub Releases...")
@@ -787,7 +786,6 @@ def cmd_database_status(
 
     from pathlib import Path
 
-    from ..database.connection import get_database_path
     from ..database.github_sync import get_github_sync_manager
 
     print("Database Sync Status")
@@ -860,9 +858,8 @@ def cmd_database_restore(parser: argparse.ArgumentParser, remaining_args: list) 
     from datetime import datetime
     import shutil
 
-    from ..database.connection import get_database_path
 
-    def find_latest_backup(db_path: Path) -> Path:
+    def find_latest_backup(db_path: Path) -> Optional[Path]:
         db_dir = db_path.parent
         pattern = f"{db_path.name}."  # prefix before timestamp
         candidates = []
@@ -877,14 +874,14 @@ def cmd_database_restore(parser: argparse.ArgumentParser, remaining_args: list) 
                 except ValueError:
                     continue
         if not candidates:
-            return Path()
+            return None
         candidates.sort(key=lambda x: x[0], reverse=True)
         return candidates[0][1]
 
     def restore(db_name: str) -> None:
         target = Path(get_database_path(db_name))
         latest = find_latest_backup(target)
-        if not latest.exists():
+        if latest is None or not latest.exists():
             print(f"[WARNING] No backups found for {db_name} in {target.parent}")
             return
 

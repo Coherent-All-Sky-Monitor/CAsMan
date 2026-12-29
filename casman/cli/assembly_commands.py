@@ -250,7 +250,7 @@ def cmd_scan() -> None:
                             other_type = "LNA"
                         elif other_part.startswith("CXS"):
                             other_type = "COAXSHORT"
-                        elif other_part.startsWith("CXL"):
+                        elif other_part.startswith("CXL"):
                             other_type = "COAXLONG"
                         elif other_part.startswith("BAC"):
                             other_type = "BACBOARD"

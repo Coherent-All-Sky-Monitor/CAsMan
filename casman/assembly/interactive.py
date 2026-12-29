@@ -9,7 +9,7 @@ import logging
 import re
 import sqlite3
 from datetime import datetime
-from typing import List, Tuple
+from typing import Tuple
 
 from casman.assembly.jumper import (
     cable_number_for_position,
@@ -19,6 +19,7 @@ from casman.assembly.jumper import (
 )
 from casman.assembly.rules import check_connection, live_connections
 from casman.config import get_config
+from casman.database.connection import get_database_path
 
 logger = logging.getLogger(__name__)
 
@@ -35,13 +36,11 @@ def validate_part_in_database(part_number: str) -> Tuple[bool, str, str]:
     """
     try:
         # Check if this is a SNAP part
-        if part_number.startswith("SNAP") and "_ADC" in part_number:
+        if part_number.startswith("SNAP"):
             return validate_snap_part(part_number)
 
         # For non-SNAP parts, check the regular parts database
-        db_path = get_config("CASMAN_PARTS_DB", "database/parts.db")
-        if db_path is None:
-            raise ValueError("Database path for parts.db is not set.")
+        db_path = get_database_path("parts.db")
 
         conn = sqlite3.connect(db_path)
         c = conn.cursor()
@@ -569,38 +568,3 @@ def scan_and_disassemble_interactive() -> None:
             logger.error("Error in interactive scanning: %s", e)
             print(f"Error: {e}")
             print("Please try again.")
-
-
-def main() -> None:
-    """
-    Main entry point for assembly scanning CLI.
-
-    Provides interactive interface for assembly management operations.
-    """
-    print("CAsMan Assembly Management")
-    print("=" * 25)
-    print("1. Interactive scanning")
-    print("2. Quit")
-
-    while True:
-        try:
-            choice = input("\nSelect option (1-2): ").strip()
-
-            if choice == "1":
-                scan_and_assemble_interactive()
-            elif choice == "2" or choice.lower() == "quit":
-                print("Goodbye!")
-                break
-            else:
-                print("Invalid option. Please select 1-2.")
-
-        except KeyboardInterrupt:
-            print("\nGoodbye!")
-            break
-        except Exception as e:
-            print(f"Error: {e}")
-            print("Please try again.")
-
-
-if __name__ == "__main__":
-    main()

@@ -5,13 +5,11 @@ This module provides the command-line interface functionality organized into
 focused submodules for different command categories.
 """
 
-from casman.barcode import generate_barcode_printpages
 from casman.database.operations import get_parts_by_criteria
 from casman.parts.interactive import add_parts_interactive
 from casman.visualization.core import format_ascii_chains
 
 from .assembly_commands import cmd_scan
-from .barcode_commands import cmd_barcode
 from .main import main
 from .parts_commands import cmd_parts
 from .utils import (
@@ -30,7 +28,6 @@ __all__ = [
     "main",
     "cmd_parts",
     "cmd_scan",
-    "cmd_barcode",
     "cmd_visualize",
     "show_completion_help",
     "show_version",
@@ -41,5 +38,4 @@ __all__ = [
     "add_parts_interactive",
     "get_parts_by_criteria",
     "format_ascii_chains",
-    "generate_barcode_printpages",
 ]

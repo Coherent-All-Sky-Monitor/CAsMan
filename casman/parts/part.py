@@ -164,34 +164,6 @@ class Part:
             date_modified=data.get("date_modified"),
         )
 
-    @classmethod
-    def from_database_row(cls, row: tuple) -> "Part":
-        """
-        Create Part instance from database row.
-
-        Assumes row format: (id, part_number, part_type, polarization, date_created, date_modified)
-
-        Parameters
-        ----------
-        row : tuple
-            Database row tuple
-
-        Returns
-        -------
-        Part
-            New Part instance
-        """
-        if len(row) < 6:
-            raise ValueError(f"Invalid database row format: {row}")
-
-        _, part_number, part_type, polarization, date_created, date_modified = row
-        return cls(
-            part_number=part_number,
-            part_type=part_type,
-            polarization=polarization,
-            date_created=date_created,
-            date_modified=date_modified,
-        )
 
     def is_valid(self) -> bool:
         """
@@ -207,17 +179,6 @@ class Part:
             and validate_part_type(self.part_type)
             and validate_polarization(self.polarization)
         )
-
-    def get_barcode_filename(self) -> str:
-        """
-        Get the expected barcode filename for this part.
-
-        Returns
-        -------
-        str
-            Barcode filename (e.g., "ANT00001P1.png")
-        """
-        return f"{self.part_number}.png"
 
     def update_modified_time(self) -> None:
         """Update the modified timestamp to current time."""

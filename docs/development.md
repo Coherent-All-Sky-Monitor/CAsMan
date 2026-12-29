@@ -42,14 +42,10 @@ casman/
 │   ├── data.py
 │   ├── chains.py
 │   └── interactive.py
-├── barcode/              # Barcode generation and print pages
-│   ├── generation.py
-│   └── printing.py
 ├── cli/                  # Command-line interface
 │   ├── main.py
 │   ├── parts_commands.py
 │   ├── assembly_commands.py
-│   ├── barcode_commands.py
 │   ├── visualization_commands.py
 │   ├── database_commands.py
 │   └── web_commands.py

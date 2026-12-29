@@ -22,6 +22,7 @@ Example
 
 from __future__ import annotations
 
+import logging
 import math
 import sqlite3
 from dataclasses import dataclass, field
@@ -29,6 +30,8 @@ from pathlib import Path
 from typing import Optional, List, Tuple, Dict
 
 from .grid import AntennaGridPosition, parse_grid_code
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -229,7 +232,8 @@ class AntennaPosition:
 
                         if current_part.startswith("SNAP"):
                             break
-            except Exception:
+            except Exception as e:
+                logger.warning("Could not read the chain of %s: %s", self.antenna_number, e)
                 partial_chain.append("[error reading database]")
 
             chain_str = " → ".join(partial_chain)

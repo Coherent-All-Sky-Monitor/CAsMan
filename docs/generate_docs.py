@@ -425,7 +425,6 @@ class DocumentationGenerator:
         packages = [
             "antenna",
             "assembly",
-            "barcode",
             "cli",
             "config",
             "database",
@@ -562,7 +561,6 @@ class DocumentationGenerator:
         # Add package summaries
         packages = {
             "assembly": "Assembly management and connection tracking",
-            "barcode": "Barcode generation, validation, and printing",
             "cli": "Command-line interface",
             "config": "Configuration management",
             "database": "Database operations",
@@ -632,7 +630,7 @@ class DocumentationGenerator:
                 },
             },
             "scan": {
-                "description": "Interactive barcode scanning and assembly",
+                "description": "Interactive scanning and assembly",
                 "subcommands": {
                     "connection": "Interactive assembly connection scanning",
                     "stats": "Display assembly statistics",
@@ -646,11 +644,6 @@ class DocumentationGenerator:
                     "web": "Launch web-based visualization interface",
                 },
             },
-            "barcode": {
-                "description": "Generate barcodes and printable pages",
-                "subcommands": {
-                    "printpages": "Generate printable barcode pages for part types"
-                },
             },
         }
 
