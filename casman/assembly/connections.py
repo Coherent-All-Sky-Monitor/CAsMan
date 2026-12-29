@@ -9,6 +9,7 @@ import logging
 import sqlite3
 from typing import List, Optional
 
+from casman.database.actor import get_actor
 from casman.database.connection import get_database_path
 from casman.database.initialization import init_assembled_db
 
@@ -91,8 +92,8 @@ def record_assembly_connection(
                 INSERT INTO assembly
                 (part_number, part_type, polarization, scan_time,
                  connected_to, connected_to_type, connected_polarization, connected_scan_time,
-                 connection_status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 connection_status, scanned_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
                 (
                     part_number,
@@ -104,6 +105,7 @@ def record_assembly_connection(
                     connected_polarization,
                     connected_scan_time,
                     connection_status,
+                    get_actor(),  # who made this scan, if known
                 ),
             )
 
@@ -224,15 +226,15 @@ def record_assembly_events(events: List[dict], db_dir: Optional[str] = None) -> 
                     INSERT INTO assembly
                     (part_number, part_type, polarization, scan_time,
                      connected_to, connected_to_type, connected_polarization,
-                     connected_scan_time, connection_status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     connected_scan_time, connection_status, scanned_by)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     [
                         (
                             e["part_number"], e["part_type"], e["polarization"],
                             e["scan_time"], e["connected_to"], e["connected_to_type"],
                             e["connected_polarization"], e["scan_time"],
-                            e["connection_status"],
+                            e["connection_status"], get_actor(),
                         )
                         for e in events
                     ],

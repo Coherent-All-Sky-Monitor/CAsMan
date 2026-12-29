@@ -9,6 +9,7 @@ import sqlite3
 from datetime import datetime
 from typing import List, Optional, Tuple
 
+from .actor import get_actor
 from .connection import get_database_path
 from .initialization import ensure_schema_migrations
 
@@ -135,8 +136,8 @@ def add_part_note(
         # Add note with timestamp
         timestamp = datetime.now().isoformat()
         c.execute(
-            "INSERT INTO part_notes (part_number, note, timestamp) VALUES (?, ?, ?)",
-            (part_number, note, timestamp),
+            "INSERT INTO part_notes (part_number, note, timestamp, author) VALUES (?, ?, ?, ?)",
+            (part_number, note, timestamp, get_actor()),
         )
         
         conn.commit()
@@ -147,8 +148,8 @@ def add_part_note(
 
 
 def get_part_notes(
-    part_number: str, db_dir: Optional[str] = None
-) -> List[Tuple[str, str]]:
+    part_number: str, db_dir: Optional[str] = None, with_author: bool = False
+) -> List[Tuple[str, ...]]:
     """
     Get all notes for a part from the parts database.
 
@@ -163,6 +164,8 @@ def get_part_notes(
     -------
     List[Tuple[str, str]]
         List of (note, timestamp) tuples, ordered by timestamp (newest first).
+        With ``with_author`` each tuple is (note, timestamp, author), where
+        author is None for notes written before authors were recorded.
     """
     # Ensure notes schema exists before read operations
     ensure_schema_migrations(db_dir)
@@ -170,8 +173,9 @@ def get_part_notes(
     conn = sqlite3.connect(get_database_path("parts.db", db_dir))
     c = conn.cursor()
     
+    columns = "note, timestamp, author" if with_author else "note, timestamp"
     c.execute(
-        "SELECT note, timestamp FROM part_notes WHERE part_number = ? ORDER BY timestamp DESC",
+        f"SELECT {columns} FROM part_notes WHERE part_number = ? ORDER BY timestamp DESC",
         (part_number,),
     )
     notes = c.fetchall()

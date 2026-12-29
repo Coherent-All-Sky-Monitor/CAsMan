@@ -260,6 +260,32 @@ def validate_snap_part(part_number: str) -> Tuple[bool, str, str]:
         return False, "", ""
 
 
+def connection_conflict(first_part: str, connected_part: str) -> str:
+    """Why ``first_part -> connected_part`` may not be recorded, or ''.
+
+    Each part has at most one outgoing and one incoming connection. This
+    looks at the connections that are live now (the latest event per pair),
+    so a part that was disconnected is free again.
+    """
+    from . import connections
+
+    for link in connections.get_current_connections(first_part):
+        if link["part_number"] == first_part:
+            if link["connected_to"] == connected_part:
+                return f"{first_part} is already connected to {connected_part}."
+            return (
+                f"{first_part} is already connected to {link['connected_to']}. "
+                "Disconnect it first (casman scan disconnect)."
+            )
+    for link in connections.get_current_connections(connected_part):
+        if link["connected_to"] == connected_part and link["part_number"] != first_part:
+            return (
+                f"{connected_part} already has {link['part_number']} connected to it. "
+                "Disconnect that first (casman scan disconnect)."
+            )
+    return ""
+
+
 def _ask(prompt: str):
     """Read one answer; None means the user typed 'quit'."""
     answer = input(prompt).strip()
@@ -422,6 +448,9 @@ def scan_and_assemble_interactive() -> None:
     Scan first part: quit
     Goodbye!
     """
+    from casman.database.actor import command_line_actor, set_actor
+
+    set_actor(command_line_actor())  # scans are recorded under this name
     print("Interactive Assembly Scanner")
     print("=" * 30)
     print("Type 'quit' to exit.")
@@ -526,18 +555,11 @@ def scan_and_assemble_interactive() -> None:
                 print(f"Error: {incoming_error}")
                 continue
 
-            # Check for existing connections to prevent duplicates/branches
-            if not check_existing_connections(first_part):
-                print(
-                    f"Error: Part '{first_part}' already has an outgoing connection. Cannot create multiple connections."
-                )
-                continue
-
-            # Check target connections (all parts can only have one incoming connection)
-            if not check_target_connections(connected_part):
-                print(
-                    f"Error: Part '{connected_part}' already has an incoming connection. Cannot create multiple connections."
-                )
+            # A part feeds one part and is fed by one part. Refuse a second
+            # connection on either end, judged on what is connected now.
+            conflict = connection_conflict(first_part, connected_part)
+            if conflict:
+                print(f"Error: {conflict}")
                 continue
 
             # Record the connection to the database
@@ -610,6 +632,9 @@ def scan_and_disassemble_interactive() -> None:
     Scan first part: quit
     Goodbye!
     """
+    from casman.database.actor import command_line_actor, set_actor
+
+    set_actor(command_line_actor())  # scans are recorded under this name
     print("Interactive Disassembly Scanner")
     print("=" * 32)
     print("Type 'quit' to exit.")

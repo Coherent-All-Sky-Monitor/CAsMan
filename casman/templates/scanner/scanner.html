@@ -634,6 +634,7 @@
     <h1>CAsMan - Part Scanner</h1>
     <h2 id="workflow-title" class="workflow-title hidden" style="margin-top:5px; font-size:24px;"></h2>
     <p>Web-based interface for connecting and disconnecting parts</p>
+    <p id="signed-in-as" class="status-info" style="font-size: 14px; margin-top: -6px;"></p>
     
     <!-- Step 1: Choose Action -->
     <div id="step-action" class="section">
@@ -3228,150 +3229,34 @@
             const button = event.target;
             button.disabled = true;
             button.textContent = '⏳ Processing...';
-            
+
             const resultsDiv = document.getElementById('replace-results');
             resultsDiv.innerHTML = '<div class="status-info">Processing replacement...</div>';
-            
+            const noteInput = document.getElementById('replace-note-input');
+
             try {
-                let successCount = 0;
-                let failureCount = 0;
-                const details = [];
-                
-                // Loop through ALL connections
-                for (const conn of state.replaceAllConnections) {
-                    // Determine parts and their properties for disconnection
-                    const part1 = conn.part_number;
-                    const part2 = conn.connected_to;
-                    const type1 = conn.part_type;
-                    const type2 = conn.connected_to_type;
-                    const pol1 = conn.polarization;
-                    const pol2 = conn.connected_polarization;
-                    
-                    // Step 1: Disconnect old connection
-                    const disconnectResponse = await fetch('/scanner/api/record-disconnection', {
-                        method: 'POST',
-                        headers: {'Content-Type': 'application/json'},
-                        body: JSON.stringify({
-                            part_number: part1,
-                            part_type: type1,
-                            polarization: pol1,
-                            connected_to: part2,
-                            connected_to_type: type2,
-                            connected_polarization: pol2
-                        })
-                    });
-                    
-                    const disconnectResult = await disconnectResponse.json();
-                    
-                    if (!disconnectResult.success) {
-                        failureCount++;
-                        details.push(`❌ Failed to disconnect: ${part1} from ${part2} - ${disconnectResult.error || 'Unknown error'}`);
-                        continue;
-                    }
-                    
-                    // Step 2: Connect new part
-                    const isOldPartSource = conn.part_number === state.replaceOldPart.part_number;
-                    
-                    let newPart1, newPart2, newType1, newType2, newPol1, newPol2;
-                    
-                    if (isOldPartSource) {
-                        // Old part was the source: NEW → target
-                        newPart1 = state.replaceNewPart.part_number;
-                        newType1 = state.replaceNewPart.part_type;
-                        newPol1 = state.replaceNewPart.polarization;
-                        newPart2 = part2;
-                        newType2 = type2;
-                        newPol2 = pol2;
-                    } else {
-                        // Old part was the target: source → NEW
-                        newPart1 = part1;
-                        newType1 = type1;
-                        newPol1 = pol1;
-                        newPart2 = state.replaceNewPart.part_number;
-                        newType2 = state.replaceNewPart.part_type;
-                        newPol2 = state.replaceNewPart.polarization;
-                    }
-                    
-                    const connectResponse = await fetch('/scanner/api/record-connection', {
-                        method: 'POST',
-                        headers: {'Content-Type': 'application/json'},
-                        body: JSON.stringify({
-                            part_number: newPart1,
-                            part_type: newType1,
-                            polarization: newPol1,
-                            connected_to: newPart2,
-                            connected_to_type: newType2,
-                            connected_polarization: newPol2
-                        })
-                    });
-                    
-                    const connectResult = await connectResponse.json();
-                    
-                    if (!connectResult.success) {
-                        failureCount++;
-                        details.push(`⚠️ Disconnected ${part1} from ${part2}, but failed to reconnect: ${connectResult.error}`);
-                        continue;
-                    }
-                    
-                    successCount++;
-                    details.push(`✓ ${newPart1} ↔ ${newPart2}`);
-                }
-                
-                // Add notes if user provided one
-                const noteInput = document.getElementById('replace-note-input');
-                const userNote = noteInput ? noteInput.value.trim() : '';
-                
-                if (userNote) {
-                    // Add note to OLD part
-                    try {
-                        const oldNoteText = `Replaced by ${state.replaceNewPart.part_number}: ${userNote}`;
-                        const oldNoteResponse = await fetch('/scanner/api/add-note', {
-                            method: 'POST',
-                            headers: {'Content-Type': 'application/json'},
-                            body: JSON.stringify({
-                                part_number: state.replaceOldPart.part_number,
-                                note: oldNoteText
-                            })
-                        });
-                        const oldNoteResult = await oldNoteResponse.json();
-                        if (oldNoteResult.success) {
-                            details.push(`📝 Note added to ${state.replaceOldPart.part_number}`);
-                        } else {
-                            details.push(`⚠️ Failed to add note to ${state.replaceOldPart.part_number}`);
-                        }
-                    } catch (error) {
-                        details.push(`⚠️ Error adding note to ${state.replaceOldPart.part_number}: ${error.message}`);
-                    }
-                    
-                    // Add note to NEW part
-                    try {
-                        const newNoteText = `Replacing ${state.replaceOldPart.part_number}: ${userNote}`;
-                        const newNoteResponse = await fetch('/scanner/api/add-note', {
-                            method: 'POST',
-                            headers: {'Content-Type': 'application/json'},
-                            body: JSON.stringify({
-                                part_number: state.replaceNewPart.part_number,
-                                note: newNoteText
-                            })
-                        });
-                        const newNoteResult = await newNoteResponse.json();
-                        if (newNoteResult.success) {
-                            details.push(`📝 Note added to ${state.replaceNewPart.part_number}`);
-                        } else {
-                            details.push(`⚠️ Failed to add note to ${state.replaceNewPart.part_number}`);
-                        }
-                    } catch (error) {
-                        details.push(`⚠️ Error adding note to ${state.replaceNewPart.part_number}: ${error.message}`);
-                    }
-                }
-                
-                // Show final results
-                if (failureCount === 0) {
+                // One request: the server disconnects the old part and connects
+                // the new one together, so nothing is ever left half moved.
+                const response = await fetch('/scanner/api/replace-part', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({
+                        old_part: state.replaceOldPart.part_number,
+                        new_part: state.replaceNewPart.part_number,
+                        note: noteInput ? noteInput.value.trim() : ''
+                    })
+                });
+                const result = await response.json();
+
+                if (result.success) {
+                    const details = result.transferred.map(c => `✓ ${c.part_number} ↔ ${c.connected_to}`);
+                    result.notes_added.forEach(p => details.push(`📝 Note added to ${p}`));
+                    if (result.note_failed) details.push('⚠️ The replacement was recorded, but a note could not be added');
                     resultsDiv.innerHTML = `
                         <div class="status-success">
                             <h3>✓ Replacement Successful</h3>
-                            <p><strong>${state.replaceOldPart.part_number}</strong> has been replaced with <strong>${state.replaceNewPart.part_number}</strong></p>
-                            <p style="margin-top: 15px;"><strong>${successCount} connection(s) transferred:</strong></p>
+                            <p><strong>${result.old_part}</strong> has been replaced with <strong>${result.new_part}</strong></p>
+                            <p style="margin-top: 15px;"><strong>${result.transferred.length} connection(s) transferred:</strong></p>
                             <div style="margin: 10px 0; padding: 10px; background-color: rgba(0,0,0,0.05); border-radius: 4px; font-size: 14px;">
                                 ${details.join('<br>')}
                             </div>
@@ -3379,31 +3264,22 @@
                 } else {
                     resultsDiv.innerHTML = `
                         <div class="status-error">
-                            <h3>⚠️ Partial Replacement</h3>
-                            <p><strong>Success:</strong> ${successCount} connection(s)</p>
-                            <p><strong>Failed:</strong> ${failureCount} connection(s)</p>
-                            <div style="margin: 10px 0; padding: 10px; background-color: rgba(0,0,0,0.05); border-radius: 4px; font-size: 14px;">
-                                ${details.join('<br>')}
-                            </div>
+                            <h3>Replacement not made</h3>
+                            <p>${result.error}</p>
+                            <p>No connections were changed.</p>
                         </div>`;
                 }
                 goToStep('replace-result');
-                
             } catch (error) {
-                resultsDiv.innerHTML = `<div class="status-error">Error: ${error.message}</div>`;
+                resultsDiv.innerHTML = `<div class="status-error">Error: ${error.message}<br>Check the part's history before trying again.</div>`;
                 goToStep('replace-result');
             } finally {
                 button.disabled = false;
                 button.textContent = 'Confirm Replacement';
-                
-                // Clear note input for next use
-                const noteInput = document.getElementById('replace-note-input');
-                if (noteInput) {
-                    noteInput.value = '';
-                }
+                if (noteInput) noteInput.value = '';
             }
         }
-        
+
         function cancelReplacement() {
             state.replaceOldPart = null;
             state.replaceNewPart = null;
@@ -3606,6 +3482,7 @@
                                             <th>Connected Part</th>
                                             <th>Timestamp</th>
                                             <th>Action</th>
+                                            <th>By</th>
                                         </tr>
                                     </thead>
                                     <tbody>`;
@@ -3623,6 +3500,7 @@
                                     <td><strong>${otherPart}</strong><br><small>${otherPartType}</small></td>
                                     <td><small>${record.timestamp}</small></td>
                                     <td style="text-align: center;">${statusIcon} ${statusText}</td>
+                                    <td style="text-align: center;"><small>${record.scanned_by || '—'}</small></td>
                                 </tr>`;
                         });
                         
@@ -3643,7 +3521,7 @@
                         result.notes.forEach(note => {
                             outputHTML += `
                                 <div class="history-note-item">
-                                    <div class="history-note-timestamp"><strong>${note.timestamp}</strong></div>
+                                    <div class="history-note-timestamp"><strong>${note.timestamp}</strong>${note.author ? ' · ' + note.author : ''}</div>
                                     <div class="history-note-text">${note.note}</div>
                                 </div>`;
                         });
@@ -3939,52 +3817,31 @@
                     return;
                 }
                 
-                let disconnectedCount = 0;
-                let errors = [];
-                
-                // Disconnect each connection
-                for (const conn of state.removeConnections) {
-                    const response = await fetch('/scanner/api/record-disconnection', {
-                        method: 'POST',
-                        headers: {'Content-Type': 'application/json'},
-                        body: JSON.stringify({
-                            part_number: conn.part_number,
-                            part_type: conn.part_type || getPartTypeFromNumber(conn.part_number),
-                            polarization: 'X',
-                            connected_to: conn.connected_to,
-                            connected_to_type: conn.connected_to_type,
-                            connected_polarization: 'X'
-                        })
-                    });
-                    
-                    const result = await response.json();
-                    if (result.success) {
-                        disconnectedCount++;
-                    } else {
-                        errors.push(`${conn.part_number} ↔ ${conn.connected_to}: ${result.error || 'Unknown error'}`);
-                    }
-                }
-                
-                // Show results
-                if (errors.length === 0) {
+                // One request: the server disconnects everything together,
+                // so the part is never left partly removed.
+                const response = await fetch('/scanner/api/remove-part', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({part_number: state.removePart.part_number})
+                });
+                const result = await response.json();
+
+                if (result.success) {
                     resultsDiv.innerHTML = `
                         <div class="status-success">
                             <h3>Part Removed Successfully</h3>
                             <p><strong>${state.removePart.part_number}</strong> has been removed.</p>
-                            <p>Disconnected ${disconnectedCount} connection(s).</p>
+                            <p>Disconnected ${result.disconnected.length} connection(s).</p>
                         </div>`;
                 } else {
                     resultsDiv.innerHTML = `
                         <div class="status-error">
-                            <h3>Partial Success</h3>
-                            <p>Disconnected ${disconnectedCount} of ${state.removeConnections.length} connection(s).</p>
-                            <p><strong>Errors:</strong></p>
-                            <ul style="text-align: left; margin: 10px 20px;">
-                                ${errors.map(err => `<li>${err}</li>`).join('')}
-                            </ul>
+                            <h3>Part not removed</h3>
+                            <p>${result.error}</p>
+                            <p>No connections were changed.</p>
                         </div>`;
                 }
-                
+
                 goToStep('remove-result');
                 
             } catch (error) {
@@ -4230,6 +4087,15 @@
             }
         }
         
+        // Show whose name scans will be recorded under
+        fetch('/scanner/api/whoami').then(r => r.json()).then(d => {
+            const el = document.getElementById('signed-in-as');
+            if (!el) return;
+            el.textContent = d.user
+                ? `Signed in as ${d.user}. Your scans and notes are recorded under this name.`
+                : 'Not signed in: scans will be recorded without a name.';
+        }).catch(() => {});
+
         // ===== CONNECT BACKBOARD FUNCTIONS =====
         // The backboard's grid position and polarization decide its long
         // coax, its jumper cable and its SNAP input, so the server works those

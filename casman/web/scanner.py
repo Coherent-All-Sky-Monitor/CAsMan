@@ -25,6 +25,7 @@ from casman.assembly.jumper import (
     pol_number,
     snap_port_for_position,
 )
+from casman.database.actor import actor_from_headers, get_actor, set_actor
 from casman.database.connection import get_database_path
 from casman.database.operations import add_part_note, get_part_notes
 from casman.database.antenna_positions import (
@@ -283,6 +284,18 @@ def get_existing_connections(part_number: str) -> List[Dict]:
 # ============================================================================
 # ROUTES
 # ============================================================================
+
+
+@scanner_bp.before_request
+def _note_who_is_signed_in():
+    """Remember the signed-in person, so what they record carries their name."""
+    set_actor(actor_from_headers(request.headers))
+
+
+@scanner_bp.route("/api/whoami", methods=["GET"])
+def whoami():
+    """The name scans will be recorded under (None when not signed in)."""
+    return jsonify({"success": True, "user": get_actor()})
 
 
 @scanner_bp.route("/")
@@ -649,6 +662,124 @@ def record_disconnection():
         return jsonify({"success": False, "error": str(e)})
 
 
+def _link_fields(conn: Dict) -> Dict:
+    """The fields of a live connection that an event row needs."""
+    return {
+        key: conn[key]
+        for key in ("part_number", "part_type", "polarization",
+                    "connected_to", "connected_to_type", "connected_polarization")
+    }
+
+
+@scanner_bp.route("/api/remove-part", methods=["POST"])
+def remove_part():
+    """Disconnect a part from everything it is connected to, as one unit.
+
+    Either every connection is disconnected or, if recording fails, none is.
+    """
+    data = request.json or {}
+    part_number = (data.get("part_number") or "").strip().upper()
+    if not part_number:
+        return jsonify({"success": False, "error": "Part number is required"})
+
+    links = get_existing_connections(part_number)
+    if not links:
+        return jsonify({"success": True, "part_number": part_number, "disconnected": [],
+                        "message": f"{part_number} has no active connections. Nothing was changed."})
+
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    events = [dict(_link_fields(c), scan_time=now, connection_status="disconnected") for c in links]
+    if not record_assembly_events(events):
+        return jsonify({"success": False, "error": "Failed to record the removal. Nothing was changed."})
+
+    logger.info("Removed %s: %d connection(s) disconnected", part_number, len(events))
+    return jsonify({
+        "success": True,
+        "part_number": part_number,
+        "disconnected": [{"part_number": e["part_number"], "connected_to": e["connected_to"]} for e in events],
+        "message": f"Disconnected {len(events)} connection(s) of {part_number}",
+    })
+
+
+@scanner_bp.route("/api/replace-part", methods=["POST"])
+def replace_part():
+    """Put a new part in an old part's place, as one unit.
+
+    The old part is disconnected from everything and the new part is
+    connected to the same parts. All of it is recorded together: if anything
+    cannot be recorded, nothing changes, so a part is never left half moved.
+    An optional ``note`` is added to both parts afterwards.
+    """
+    data = request.json or {}
+    old_part = (data.get("old_part") or "").strip().upper()
+    new_part = (data.get("new_part") or "").strip().upper()
+    note = (data.get("note") or "").strip()
+
+    if not old_part or not new_part:
+        return jsonify({"success": False, "error": "Both the old and the new part number are required"})
+    if old_part == new_part:
+        return jsonify({"success": False, "error": "New part must be different from old part"})
+    old_details, new_details = get_part_details(old_part), get_part_details(new_part)
+    if not old_details:
+        return jsonify({"success": False, "error": f"Part {old_part} not found in database"})
+    if not new_details:
+        return jsonify({"success": False, "error": f"Part {new_part} not found in database"})
+    if new_details[0] != old_details[0]:
+        return jsonify({"success": False, "error": f"New part must be same type ({old_details[0]}) as old part"})
+    if pol_number(new_details[1]) != pol_number(old_details[1]):
+        return jsonify({"success": False,
+                        "error": f"New part must have same polarization (P{pol_number(old_details[1])}) as old part"})
+
+    links = get_existing_connections(old_part)
+    if not links:
+        return jsonify({"success": False, "error": f"{old_part} has no active connections to hand over"})
+    in_use = get_existing_connections(new_part)
+    if in_use:
+        other = in_use[0]["connected_to"] if in_use[0]["part_number"] == new_part else in_use[0]["part_number"]
+        return jsonify({"success": False,
+                        "error": f"{new_part} is already connected to {other}. Cannot use as replacement."})
+
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    events, transferred = [], []
+    for conn in links:
+        fields = _link_fields(conn)
+        events.append(dict(fields, scan_time=now, connection_status="disconnected"))
+        moved = dict(fields)
+        if moved["part_number"] == old_part:
+            moved["part_number"] = new_part
+        else:
+            moved["connected_to"] = new_part
+        if moved["connected_to"].startswith("SNAP"):
+            problem = snap_polarization_error(moved["part_number"], moved["polarization"], moved["connected_to"])
+            if problem:
+                return jsonify({"success": False, "error": problem})
+        transferred.append({"part_number": moved["part_number"], "connected_to": moved["connected_to"]})
+        events.append(dict(moved, scan_time=now, connection_status="connected"))
+
+    if not record_assembly_events(events):
+        return jsonify({"success": False, "error": "Failed to record the replacement. Nothing was changed."})
+
+    notes_added = []
+    if note:
+        for part, text in ((old_part, f"Replaced by {new_part}: {note}"), (new_part, f"Replacing {old_part}: {note}")):
+            try:
+                if add_part_note(part, text):
+                    notes_added.append(part)
+            except Exception as e:  # the replacement itself is already recorded
+                logger.error("Replacement recorded but note on %s failed: %s", part, e)
+
+    logger.info("Replaced %s with %s: %d connection(s) transferred", old_part, new_part, len(transferred))
+    return jsonify({
+        "success": True,
+        "old_part": old_part,
+        "new_part": new_part,
+        "transferred": transferred,
+        "notes_added": notes_added,
+        "note_failed": bool(note) and len(notes_added) < 2,
+        "message": f"{old_part} has been replaced with {new_part}",
+    })
+
+
 @scanner_bp.route("/api/backboard-plan", methods=["POST"])
 def backboard_plan():
     """Preview connecting a backboard at a grid position (nothing is recorded)."""
@@ -773,6 +904,7 @@ def get_part_history():
                         connected_to_type,
                         connection_status,
                         scan_time,
+                        scanned_by,
                         CASE WHEN part_number < connected_to 
                             THEN part_number ELSE connected_to END as part1,
                         CASE WHEN part_number < connected_to 
@@ -792,7 +924,8 @@ def get_part_history():
                     connected_to,
                     connected_to_type,
                     connection_status,
-                    scan_time
+                    scan_time,
+                    scanned_by
                 FROM ranked
                 WHERE rn = 1
                 ORDER BY scan_time DESC
@@ -813,13 +946,15 @@ def get_part_history():
                         "connected_to_type": row[4],
                         "status": row[5],
                         "timestamp": row[6],
+                        "scanned_by": row[7],
                     }
                 )
 
             # Get notes for this part from the parts.db
-            notes = get_part_notes(part_number)
+            notes = get_part_notes(part_number, with_author=True)
             notes_list = [
-                {"note": note, "timestamp": timestamp} for note, timestamp in notes
+                {"note": note, "timestamp": timestamp, "author": author}
+                for note, timestamp, author in notes
             ]
 
             logger.info(

@@ -302,6 +302,31 @@ class TestCommandLineBackboard:
         assert "already has BAC00001P1 connected" in out
         assert _events(db) == [("BAC00001P1", "SNAP1A00", "connected")]
 
+    def test_second_connection_on_a_part_is_refused(self, client, monkeypatch):
+        _, db = client
+        out = self._run(monkeypatch, [
+            "CXL00001P1", "BAC00001P1",       # recorded
+            "CXL00001P1", "BAC00002P1",       # the cable already feeds a backboard
+            "CXL00007P1", "BAC00001P1",       # the backboard is already fed
+            "CXL00001P1", "BAC00001P1",       # the same link again
+            "quit",
+        ])
+        assert _events(db) == [("CXL00001P1", "BAC00001P1", "connected")]
+        assert "CXL00001P1 is already connected to BAC00001P1. Disconnect it first" in out
+        assert "BAC00001P1 already has CXL00001P1 connected to it" in out
+        assert "is already connected to BAC00001P1." in out
+
+    def test_a_disconnected_part_can_be_connected_again(self, client, monkeypatch):
+        _, db = client
+        self._run(monkeypatch, ["CXL00001P1", "BAC00001P1", "quit"])
+        with sqlite3.connect(db) as conn:
+            conn.execute(
+                "INSERT INTO assembly (part_number, connected_to, scan_time, connection_status) "
+                "VALUES ('CXL00001P1', 'BAC00001P1', '2099-01-01 00:00:00', 'disconnected')"
+            )
+        out = self._run(monkeypatch, ["CXL00001P1", "BAC00002P1", "quit"])
+        assert "Connection recorded: CXL00001P1 --> BAC00002P1" in out
+
     def test_mixed_polarization_connection_is_refused(self, client, monkeypatch):
         _, db = client
         out = self._run(monkeypatch, ["CXL00001P2", "BAC00001P1", "quit"])

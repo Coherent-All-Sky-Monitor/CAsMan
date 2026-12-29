@@ -328,13 +328,22 @@ class TestCLICommandRouting:
             pass
 
     @patch("sys.argv", ["casman", "web"])
-    @patch("casman.cli.web_commands.cmd_web")
-    def test_route_to_web(self, mock_cmd):
-        """Test routing to web command."""
-        try:
-            main()
-        except SystemExit:
-            pass
+    def test_route_to_web(self):
+        """Test routing to web command.
+
+        The command is patched where the router looks it up (the
+        casman.cli.main module), so the real web server is never started.
+        The module is taken from sys.modules because the package also
+        exports a function called ``main``.
+        """
+        import sys
+
+        with patch.object(sys.modules["casman.cli.main"], "cmd_web") as mock_cmd:
+            try:
+                main()
+            except SystemExit:
+                pass
+        mock_cmd.assert_called_once()
 
     @patch("sys.argv", ["casman", "barcode"])
     @patch("casman.cli.barcode_commands.cmd_barcode")

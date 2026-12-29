@@ -55,6 +55,11 @@ def cmd_scan() -> None:
         "  remove         - Remove a part by disconnecting all its connections",
     )
 
+    # Scans made from the command line are recorded under "cli:<os user>"
+    from casman.database.actor import command_line_actor, set_actor
+
+    set_actor(command_line_actor())
+
     # Check if help is requested or no arguments provided
     if len(sys.argv) <= 2 or (len(sys.argv) == 3 and sys.argv[2] in ["-h", "--help"]):
         parser.print_help()

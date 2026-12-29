@@ -186,6 +186,11 @@ def init_assembled_db(db_dir: Optional[str] = None) -> None:
                 WHERE connection_status IS NULL"""
             )
 
+        # Who made each scan (see casman.database.actor). Added to existing
+        # databases here; older rows stay NULL.
+        if "scanned_by" not in columns:
+            c.execute("ALTER TABLE assembly ADD COLUMN scanned_by TEXT")
+
         conn.commit()
 
 
@@ -223,6 +228,7 @@ def ensure_schema_migrations(db_dir: Optional[str] = None) -> None:
     Migrations applied:
     - Adds part_notes table if it doesn't exist (for notes feature)
     - Adds the snap_boards.swp column (switch port) if it doesn't exist
+    - Adds part_notes.author (who wrote each note) if it doesn't exist
     
     Parameters
     ----------
@@ -269,6 +275,16 @@ def ensure_schema_migrations(db_dir: Optional[str] = None) -> None:
             # snap_boards.swp (switch port). Safe to repeat: it only adds
             # the column and its index when they are missing.
             init_snap_boards_table(db_dir)
+
+            # assembly.scanned_by: who made each scan. Safe to repeat.
+            init_assembled_db(db_dir)
+
+            # part_notes.author: who wrote each note. Safe to repeat.
+            conn = sqlite3.connect(parts_db_path)
+            if "author" not in [row[1] for row in conn.execute("PRAGMA table_info(part_notes)")]:
+                conn.execute("ALTER TABLE part_notes ADD COLUMN author TEXT")
+                conn.commit()
+            conn.close()
         except sqlite3.Error as e:
             import logging
             logger = logging.getLogger(__name__)
