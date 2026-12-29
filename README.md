@@ -37,7 +37,21 @@ graph TD
 
 - **No Duplicates**: Each part can have only one outgoing and one incoming connection
 
-- **Part Validation**: All parts validated against database and SNAP mapping files
+- **Polarization**: P1 connects to P1 and P2 to P2. Into a SNAP board, P1 uses even ADC ports ("A" inputs) and P2 odd ADC ports ("B" inputs)
+
+- **Part Validation**: Both parts must exist in the parts database (SNAP inputs must be well-formed)
+
+These rules live in one place, `casman/assembly/rules.py`, and are enforced by the web server and the command line alike.
+
+### What follows from the grid position
+
+Some connections are fixed by where a chain sits on the grid, so they are worked out, not scanned:
+
+- **Short coax → long coax**: cable *n* goes to cable *n*; recorded automatically.
+- **Jumper cable** (backboard → SNAP input): each plank feeds one SNAP board, north to south. The jumper is not a stored part; its printed names (`N21,1A` / `A1`), length and SNAP input follow from the position. See `database/jumper_cables.csv`.
+- **Cable lengths**: short coax by east position, long coax by plank. See `database/coax_lengths.csv`.
+
+A chain plugged into a SNAP input other than the one its position is wired for is recorded as it is and shown as "off standard cabling".
 
 ## Installation
 
@@ -191,7 +205,9 @@ casman database push
 - Version control via GitHub Releases
 - Offline-capable operation
 - Restore from backups with `casman database restore`
-- Auto-sync on load with `AntennaArray.from_database(..., sync_first=True)`
+- Never replaces local records: a pull stops if the local databases hold scans, notes, positions or parts the snapshot lacks
+- Snapshots marked `[keep]` in their GitHub release title or description are never deleted by the automatic cleanup
+- `casman.antenna` keeps its copy current by itself, checking at most once every ten minutes
 
 See [Database Documentation](docs/database.md) for complete setup guide and features.
 
@@ -254,8 +270,11 @@ The `casman scan connect` command provides comprehensive validation:
 - Real-time part validation against database
 - SNAP part format validation (SNAP<chassis><slot><port>)
 - Connection sequence enforcement (ANT→LNA→COAXSHORT→COAXLONG→BACBOARD→SNAP)
-- Duplicate connection prevention
-- Chain directionality rules (ANTENNA sources only, SNAP targets only)
+- Polarization matching, including the SNAP A/B input rule
+- Duplicate connection prevention (one connection out, one in, judged on what is connected now)
+- Backboards are connected in two steps by the jumper cable's printed names: the backboard-end name (`N21,1A`), then the SNAP-end name (`A1`)
+- The short coax → long coax link is recorded automatically
+- Scans are recorded under `cli:<computer user name>`
 
 ```bash
 casman scan connect       # Full interactive workflow
@@ -326,9 +345,14 @@ for note, timestamp in notes:
 A web server serving both scanner and visualization interfaces with flexible configuration.
 
 - Scanner interface for connecting/disconnecting parts
+- Backboards are connected by grid position: scan a backboard under "Connect Parts", pick Plank, East and input A or B, and the long coax, jumper cable and SNAP input follow
+- Replace Part and Remove Part are recorded in one step, all or nothing
+- Every scan and note is recorded under the signed-in person's name (from Cloudflare Access); Part History shows who
 - Antenna grid position assignment workflow
-- Visualization interface for viewing assembled chains
-- Interactive 43×6 antenna grid display with SNAP port tracing
+- Chains page: both polarizations of each antenna together, jumper names on the backboard → SNAP arrow, cable lengths under the coax parts
+- Core Grid: per-position chain status and colours (both complete, P1 only, P2 only, partly scanned), with full details for a selected position
+- SNAP Ports: every input by chassis and board, the chain plugged into it, and the switch port (`swp`)
+- LNA and backboard bench-test data from the commissioning site: current draw and a link to the S-parameter plot
 - Interactive part history access via clickable part numbers
 - Version number displayed on all pages
   
@@ -477,72 +501,66 @@ The reference pages in `docs/auto-generated/` are rebuilt from the code by the p
 ## Package Structure
 
 ```text
-
 casman/
-├── __init__.py           # Package initialization
-├── cli.py               # Command-line interface entry point
-├── cli/                 # CLI command modules
-│   ├── __init__.py
-│   ├── main.py         # Main CLI logic
-│   ├── parts_commands.py
-│   ├── assembly_commands.py
-│   ├── barcode_commands.py
-│   ├── visualization_commands.py
-│   └── utils.py        # CLI utilities
-├── assembly.py          # Assembly and scanning (legacy)
-├── assembly/            # Assembly modules
-│   ├── __init__.py
-│   ├── chains.py       # Chain analysis and management
-│   ├── connections.py  # Connection handling
-│   ├── data.py         # Assembly data structures
-│   └── interactive.py  # Interactive assembly tools
-├── parts/               # Part management modules
-│   ├── __init__.py
-│   ├── db.py           # Database operations for parts
-│   ├── generation.py   # Part number generation
-│   ├── interactive.py  # Interactive part management
-│   ├── part.py         # Part data structures
-│   ├── search.py       # Part searching functionality
-│   ├── types.py        # Part type definitions
-│   └── validation.py   # Part validation
-├── database/            # Database operations
-│   ├── __init__.py
-│   ├── connection.py   # Database connections
-│   ├── initialization.py # Database setup
-│   ├── migrations.py   # Database migrations
-│   └── operations.py   # Database operations
-├── visualization.py     # Visualization tools (legacy)
-├── visualization/       # Visualization modules
-│   ├── __init__.py
-│   ├── core.py         # Core visualization functions
-│   └── web.py          # Web visualization utilities
-├── barcode_utils.py     # Barcode generation (legacy)
-├── barcode/             # Barcode modules
-│   ├── __init__.py
-│   ├── generation.py   # Barcode generation
-│   └── printing.py     # Print page generation
-├── config.py            # Configuration handling (legacy)
-└── config/              # Configuration modules
-    ├── __init__.py
-    ├── core.py         # Core configuration
-    ├── environments.py # Environment management
-    ├── schema.py       # Configuration schema
-    └── utils.py        # Configuration utilities
+├── __init__.py              # Version
+├── assembly/                # Connections between parts
+│   ├── rules.py             # What may be connected, and what is connected now (the one place)
+│   ├── connections.py       # Recording connect / disconnect events
+│   ├── jumper.py            # Grid position <-> SNAP input, jumper cable names and lengths
+│   ├── interactive.py       # Command-line scanning (connect, disconnect)
+│   ├── chains.py            # Building chains from connections
+│   └── data.py              # Connection data for the chain viewers
+├── antenna/                 # For data analysis; installable on its own
+│   ├── grid.py              # Grid position codes (CN021E01)
+│   ├── kernel_index.py      # get_array_index_map(): the whole-array map
+│   ├── inputs.py            # One row per analog chain: packet index, cables, delays, coordinates
+│   ├── cables.py            # Cable lengths by position
+│   ├── chain.py             # Antenna <-> SNAP input for one chain
+│   ├── array.py             # AntennaArray: positions, coordinates, baselines
+│   └── sync.py              # Keeping the local databases current
+├── database/
+│   ├── initialization.py    # Creating and migrating tables
+│   ├── connection.py        # Where the databases live
+│   ├── operations.py        # Part lookups and notes
+│   ├── antenna_positions.py # Antenna <-> grid position, coordinates
+│   ├── snap_boards.py       # SNAP board configuration (serial, MAC, IP, F-engine ID, switch port)
+│   ├── github_sync.py       # Snapshots on GitHub Releases (push, pull, cleanup)
+│   └── actor.py             # Who is making a change (for scanned_by / note author)
+├── web/
+│   ├── app.py               # Flask application
+│   ├── scanner.py           # Scanner pages and API
+│   ├── visualize.py         # Chains, Core Grid, SNAP Ports, Admin
+│   ├── diagnostics.py       # LNA / backboard bench-test data from the commissioning site
+│   └── server.py            # Development and production servers
+├── templates/               # HTML for the pages above
+├── parts/                   # Part numbers: generation, search, validation, types
+├── barcode/                 # Barcode images and print pages
+├── visualization/           # Text (ASCII) chain view for the command line
+└── cli/                     # The `casman` command and its subcommands
 
+database/
+├── parts.db, assembled_casm.db   # The data (not in git; synced through GitHub Releases)
+├── grid_positions.csv            # Coordinates of every grid position
+├── snap_boards.csv               # SNAP board configuration
+├── jumper_cables.csv             # Record of the jumper cable convention
+└── coax_lengths.csv              # Record of the cable length rule
 ```
 
 ## Configuration
 
 CAsMan uses SQLite databases stored in the `database/` directory:
 
-- **parts.db** - Parts inventory, antenna positions, and SNAP board configurations
-- **assembled_casm.db** - Assembly tracking and connection chains
+- **parts.db** - Parts inventory, part notes, antenna positions, and SNAP board configurations
+- **assembled_casm.db** - The log of every connection and disconnection, with who made it
 - **grid_positions.csv** - Geographic coordinates for antenna positions
-- **snap_boards.csv** - SNAP board configurations (serial numbers, network info, F-engine IDs)
+- **snap_boards.csv** - SNAP board configurations (serial numbers, network info, F-engine IDs, switch ports)
 
-- `parts.db` - Part information and metadata
+Settings live in `config.yaml` (copy `config.yaml.template`). Besides the part types, grid layout and web ports, it can hold:
 
-- `assembled_casm.db` - Assembly connections and scan history
+- `cables:` cable types and velocity factors, used by `casman.antenna` to turn cable lengths into delays
+- `grid.core.enu_reference:` the origin for east/north/up coordinates
+- `users:` a map from sign-in email to the name recorded with scans
+- `commissioning.base_url:` where the LNA / backboard bench-test data is read from
 
 Barcodes are generated in the `barcodes/` directory, organized by part type.
 

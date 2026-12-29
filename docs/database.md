@@ -204,9 +204,12 @@ CREATE TABLE snap_boards (
     notes TEXT,
     date_added TEXT NOT NULL,
     date_modified TEXT,
+    swp INTEGER,                 -- network switch port (the N in "swpN"); unique when set
     UNIQUE(chassis, slot)
 )
 ```
+
+`swp` is added to existing databases automatically on startup.
 
 ##### Column Descriptions
 
@@ -298,9 +301,29 @@ CREATE TABLE assembly (
     connected_to_type TEXT,
     connected_polarization TEXT,
     connected_scan_time TEXT,
-    connection_status TEXT DEFAULT 'connected'
+    connection_status TEXT DEFAULT 'connected',
+    scanned_by TEXT              -- who recorded this event (NULL for events before this was tracked)
 )
 ```
+
+##### An event log
+
+The table is a log: every connect and every disconnect is a new row, and
+nothing is ever edited. Two parts are connected **now** when the latest row
+for that pair (in either direction) has `connection_status = 'connected'`.
+"Latest" is by `scan_time` and, within the same second, by `id`.
+
+Do not answer "what is connected" with a plain `WHERE connection_status =
+'connected'`; it ignores later disconnects. In Python use
+`casman.assembly.rules.live_connections()`.
+
+##### Who made each scan
+
+`scanned_by` holds a short name for the person. The web scanner takes it
+from the Cloudflare Access sign-in on each request; the command line uses
+`cli:<computer user name>`. Only the part of the email before the `@` is
+stored (or a name from `users:` in `config.yaml`), because snapshots are
+public. Part notes record their author the same way, in `part_notes.author`.
 
 ##### Valid Signal Chain
 
@@ -308,7 +331,26 @@ CREATE TABLE assembly (
 ANTENNA → LNA → COAXSHORT → COAXLONG → BACBOARD → SNAP
 ```
 
-Each connection must follow this sequence. Polarizations must match (P1→P1, P2→P2).
+The rules, enforced by the web server and the command line alike
+(`casman.assembly.rules.check_connection`):
+
+- both parts exist;
+- each connection follows this sequence;
+- polarizations match (P1→P1, P2→P2), and into a SNAP input P1 uses even
+  ADC ports ("A" inputs) and P2 odd ADC ports ("B" inputs);
+- a part has at most one connection out and one in.
+
+##### Cables that follow from position
+
+Three things are fixed by the grid position and are not scanned:
+
+- **Short coax → long coax.** Cable *n* always goes to cable *n* of the same
+  polarization. The link is recorded automatically when something is
+  connected to the short coax.
+- **Jumper cable** between backboard and SNAP input. It is not stored as a
+  part; its names, length and SNAP input follow from the position
+  (`database/jumper_cables.csv`).
+- **Cable lengths** (`database/coax_lengths.csv`).
 
 ##### Common Queries
 
@@ -366,10 +408,10 @@ CSV file for managing SNAP board configurations including serial numbers, networ
 #### Format
 
 ```csv
-chassis,slot,sn,mac,ip,feng_id,notes
-1,A,SN01,00:11:22:33:01:00,192.168.1.1,0,Generated on 2025-12-17
-1,B,SN02,00:11:22:33:01:01,192.168.1.2,1,Generated on 2025-12-17
-2,A,SN12,00:11:22:33:02:00,192.168.1.12,11,Generated on 2025-12-17
+chassis,slot,sn,mac,ip,feng_id,swp,notes
+1,A,SN01,00:11:22:33:01:00,192.168.1.1,0,12,Generated on 2025-12-17
+1,B,SN02,00:11:22:33:01:01,192.168.1.2,1,swp13,Generated on 2025-12-17
+2,A,SN12,00:11:22:33:02:00,192.168.1.12,11,,Generated on 2025-12-17
 4,K,SN44,00:11:22:33:04:0A,192.168.1.44,43,Generated on 2025-12-17
 ```
 
@@ -441,6 +483,12 @@ casman database pull --force
 ```
 
 This downloads the latest database release from GitHub to your project `database/` directory (full install) or `~/.local/share/casman/databases/` (standalone antenna module). Creates automatic timestamped backups before overwriting existing files.
+
+**It will not destroy local records.** Before replacing anything, the download is compared with the local databases. If the local ones hold scans, notes, positions or parts that the snapshot lacks, nothing is replaced and the command says what would have been lost. Push first, or use `--force` to discard the local records (a backup is still made).
+
+**Snapshots that are never deleted.** `casman database push` keeps the ten newest snapshots on GitHub and deletes older ones, except any whose release title or description contains `[keep]`. Mark a snapshot by editing its release on GitHub.
+
+A push records itself, so the machine that pushed knows it already has that snapshot.
 
 #### 2. Restore from Backups (if needed)
 
@@ -589,6 +637,12 @@ casman database pull --force
 ```
 
 This downloads the latest database release from GitHub to your project `database/` directory (full install) or `~/.local/share/casman/databases/` (standalone antenna module). Creates automatic timestamped backups before overwriting existing files.
+
+**It will not destroy local records.** Before replacing anything, the download is compared with the local databases. If the local ones hold scans, notes, positions or parts that the snapshot lacks, nothing is replaced and the command says what would have been lost. Push first, or use `--force` to discard the local records (a backup is still made).
+
+**Snapshots that are never deleted.** `casman database push` keeps the ten newest snapshots on GitHub and deletes older ones, except any whose release title or description contains `[keep]`. Mark a snapshot by editing its release on GitHub.
+
+A push records itself, so the machine that pushed knows it already has that snapshot.
 
 #### 2. Restore from Backups (if needed)
 
