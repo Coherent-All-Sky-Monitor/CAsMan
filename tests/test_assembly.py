@@ -11,16 +11,45 @@ from casman.assembly.connections import (
 )
 from casman.assembly.data import get_assembly_connections
 from casman.assembly.interactive import (
-    VALID_NEXT_CONNECTIONS,
-    check_existing_connections,
-    check_target_connections,
     scan_and_assemble_interactive,
     scan_and_disassemble_interactive,
-    validate_chain_directionality,
-    validate_connection_rules,
     validate_part_in_database,
     validate_snap_part,
 )
+
+
+def _event_log(db_dir, events):
+    """A real assembly database in ``db_dir`` holding the given events.
+
+    Each event is (part_number, connected_to, scan_time, status).
+    """
+    from casman.database.initialization import init_assembled_db
+
+    init_assembled_db(str(db_dir))
+    types = {"ANT": "ANTENNA", "LNA": "LNA", "CXS": "COAXSHORT", "CXL": "COAXLONG", "BAC": "BACBOARD", "SNA": "SNAP"}
+    with sqlite3.connect(f"{db_dir}/assembled_casm.db") as conn:
+        conn.executemany(
+            "INSERT INTO assembly (part_number, part_type, polarization, scan_time, connected_to, "
+            "connected_to_type, connected_polarization, connected_scan_time, connection_status) "
+            "VALUES (?, ?, '1', ?, ?, ?, '1', ?, ?)",
+            [(s, types.get(s[:3], "X"), t, d, types.get(d[:3], "X"), t, status) for s, d, t, status in events],
+        )
+
+
+def _disconnect_session(tmp_path, monkeypatch, events, answers):
+    """Run the command-line disconnect on a real database; return (printed text, rows)."""
+    _event_log(tmp_path, events)
+    monkeypatch.setenv("CASMAN_ASSEMBLED_DB", f"{tmp_path}/assembled_casm.db")
+    replies = iter(answers)
+    printed = []
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(replies))
+    monkeypatch.setattr("builtins.print", lambda *a, **k: printed.append(" ".join(map(str, a))))
+    scan_and_disassemble_interactive()
+    with sqlite3.connect(f"{tmp_path}/assembled_casm.db") as conn:
+        rows = conn.execute(
+            "SELECT part_number, connected_to, connection_status FROM assembly ORDER BY id"
+        ).fetchall()
+    return "\n".join(printed), rows
 
 
 class TestAssemblyConnections:
@@ -159,71 +188,44 @@ class TestAssemblyConnections:
 class TestAssemblyData:
     """Test assembly data retrieval functions."""
 
-    @patch("casman.assembly.data.get_database_path")
-    @patch("casman.assembly.data.sqlite3.connect")
-    def test_get_assembly_connections_success(self, mock_connect, mock_get_path):
-        """Test successful retrieval of assembly connections."""
-        mock_get_path.return_value = "test.db"
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        mock_cursor.fetchall.return_value = [
-            ("ANT00001P1", "LNA00001P1", "2024-01-01 10:00:00", "ANTENNA", "P1"),
-            ("LNA00001P1", "CXS00001P1", "2024-01-01 10:05:00", "LNA", "P1"),
-        ]
-        mock_conn.cursor.return_value = mock_cursor
-        mock_connect.return_value.__enter__.return_value = mock_conn
-        mock_connect.return_value.__exit__.return_value = None
+    def test_get_assembly_connections_success(self, tmp_path):
+        """Live connections come back oldest first, as (part, target, time, type, pol)."""
+        _event_log(tmp_path, [
+            ("ANT00001P1", "LNA00001P1", "2024-01-01 10:00:00", "connected"),
+            ("LNA00001P1", "CXS00001P1", "2024-01-01 10:05:00", "connected"),
+        ])
 
-        connections = get_assembly_connections()
+        connections = get_assembly_connections(str(tmp_path))
 
         assert len(connections) == 2
-        assert connections[0][0] == "ANT00001P1"
-        assert connections[0][1] == "LNA00001P1"
+        assert connections[0] == ("ANT00001P1", "LNA00001P1", "2024-01-01 10:00:00", "ANTENNA", "1")
+        assert connections[1][0] == "LNA00001P1"
 
-    @patch("casman.assembly.data.get_database_path")
-    @patch("casman.assembly.data.sqlite3.connect")
-    def test_get_assembly_connections_empty(self, mock_connect, mock_get_path):
-        """Test retrieval with no connections."""
-        mock_get_path.return_value = "test.db"
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        mock_cursor.fetchall.return_value = []
-        mock_conn.cursor.return_value = mock_cursor
-        mock_connect.return_value.__enter__.return_value = mock_conn
-        mock_connect.return_value.__exit__.return_value = None
+    def test_get_assembly_connections_empty(self, tmp_path):
+        """An empty log gives no connections."""
+        _event_log(tmp_path, [])
 
-        connections = get_assembly_connections()
+        assert get_assembly_connections(str(tmp_path)) == []
 
-        assert connections == []
+    def test_get_assembly_connections_database_error(self, tmp_path):
+        """A file that is not a database gives no connections instead of an error."""
+        (tmp_path / "assembled_casm.db").write_text("this is not a database")
 
-    @patch("casman.assembly.data.get_database_path")
-    @patch("casman.assembly.data.sqlite3.connect")
-    def test_get_assembly_connections_database_error(self, mock_connect, mock_get_path):
-        """Test handling of database errors."""
-        mock_get_path.return_value = "test.db"
-        mock_connect.side_effect = sqlite3.Error("Database error")
+        assert get_assembly_connections(str(tmp_path)) == []
 
-        connections = get_assembly_connections()
+    def test_get_assembly_connections_with_custom_dir(self, tmp_path):
+        """The named folder is the one read, and disconnected pairs are left out."""
+        custom = tmp_path / "custom"
+        custom.mkdir()
+        _event_log(custom, [
+            ("ANT00001P1", "LNA00001P1", "2024-01-01 10:00:00", "connected"),
+            ("ANT00002P1", "LNA00002P1", "2024-01-01 10:00:00", "connected"),
+            ("ANT00002P1", "LNA00002P1", "2024-01-02 10:00:00", "disconnected"),
+        ])
 
-        assert connections == []
+        connections = get_assembly_connections(str(custom))
 
-    @patch("casman.assembly.data.get_database_path")
-    @patch("casman.assembly.data.sqlite3.connect")
-    def test_get_assembly_connections_with_custom_dir(
-        self, mock_connect, mock_get_path
-    ):
-        """Test retrieval with custom database directory."""
-        mock_get_path.return_value = "custom/test.db"
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        mock_cursor.fetchall.return_value = []
-        mock_conn.cursor.return_value = mock_cursor
-        mock_connect.return_value.__enter__.return_value = mock_conn
-        mock_connect.return_value.__exit__.return_value = None
-
-        get_assembly_connections(db_dir="custom")
-
-        mock_get_path.assert_called_with("assembled_casm.db", "custom")
+        assert [c[:2] for c in connections] == [("ANT00001P1", "LNA00001P1")]
 
 
 class TestAssemblyChains:
@@ -349,183 +351,6 @@ class TestAssemblyChains:
 class TestAssemblyInteractive:
     """Test interactive assembly validation functions."""
 
-    def test_validate_connection_rules_valid(self):
-        """Test valid connection rules."""
-        # ANTENNA -> LNA is valid
-        is_valid, error = validate_connection_rules(
-            "ANT00001P1", "ANTENNA", "LNA00001P1", "LNA"
-        )
-        assert is_valid is True
-        assert error == ""
-
-    def test_validate_connection_rules_invalid(self):
-        """Test invalid connection rules."""
-        # ANTENNA -> SNAP is invalid (skips intermediate parts)
-        is_valid, error = validate_connection_rules(
-            "ANT00001P1", "ANTENNA", "SNAP1A00", "SNAP"
-        )
-        assert is_valid is False
-        assert "can only connect to" in error
-
-    def test_validate_connection_rules_terminal_part(self):
-        """Test connection from terminal part."""
-        # SNAP cannot connect to anything
-        is_valid, _ = validate_connection_rules(
-            "SNAP1A00", "SNAP", "ANT00001P1", "ANTENNA"
-        )
-        assert is_valid is False
-
-    def test_validate_chain_directionality_antenna_outgoing_valid(self):
-        """Test ANTENNA can make outgoing connections."""
-        is_valid, error = validate_chain_directionality("ANTENNA", "outgoing")
-        assert is_valid is True
-        assert error == ""
-
-    def test_validate_chain_directionality_antenna_incoming_invalid(self):
-        """Test ANTENNA cannot receive incoming connections."""
-        is_valid, error = validate_chain_directionality("ANTENNA", "incoming")
-        assert is_valid is False
-        assert "ANTENNA" in error
-        assert "outgoing" in error
-
-    def test_validate_chain_directionality_snap_incoming_valid(self):
-        """Test SNAP can receive incoming connections."""
-        is_valid, error = validate_chain_directionality("SNAP", "incoming")
-        assert is_valid is True
-        assert error == ""
-
-    def test_validate_chain_directionality_snap_outgoing_invalid(self):
-        """Test SNAP cannot make outgoing connections."""
-        is_valid, error = validate_chain_directionality("SNAP", "outgoing")
-        assert is_valid is False
-        assert "SNAP" in error
-        assert "incoming" in error
-
-    def test_validate_chain_directionality_middle_part(self):
-        """Test middle parts can make both connections."""
-        is_valid, _ = validate_chain_directionality("LNA", "outgoing")
-        assert is_valid is True
-
-        is_valid, _ = validate_chain_directionality("LNA", "incoming")
-        assert is_valid is True
-
-    @patch("casman.assembly.interactive.get_config")
-    @patch("casman.assembly.interactive.sqlite3.connect")
-    def test_check_existing_connections_none(self, mock_connect, mock_config):
-        """Test checking part with no existing connections."""
-        mock_config.return_value = "test.db"
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        mock_cursor.fetchall.side_effect = [[], []]  # No outgoing, no incoming
-        mock_conn.cursor.return_value = mock_cursor
-        mock_connect.return_value = mock_conn
-
-        can_connect, error, connections = check_existing_connections("ANT00001P1")
-
-        assert can_connect is True
-        assert error == ""
-        assert connections == []
-
-    @patch("casman.assembly.interactive.get_config")
-    @patch("casman.assembly.interactive.sqlite3.connect")
-    def test_check_existing_connections_outgoing_exists(
-        self, mock_connect, mock_config
-    ):
-        """Test checking part with existing outgoing connection."""
-        mock_config.return_value = "test.db"
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        mock_cursor.fetchall.side_effect = [
-            [("LNA00001P1", "LNA")],  # Outgoing connection exists
-            [],
-        ]
-        mock_conn.cursor.return_value = mock_cursor
-        mock_connect.return_value = mock_conn
-
-        can_connect, error, connections = check_existing_connections("ANT00001P1")
-
-        assert can_connect is False
-        assert "already connects to" in error
-        assert len(connections) == 1
-
-    @patch("casman.assembly.interactive.get_config")
-    @patch("casman.assembly.interactive.sqlite3.connect")
-    def test_check_existing_connections_incoming_exists(
-        self, mock_connect, mock_config
-    ):
-        """Test checking part with existing incoming connection."""
-        mock_config.return_value = "test.db"
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        mock_cursor.fetchall.side_effect = [
-            [],  # No outgoing
-            [("ANT00001P1", "ANTENNA")],  # Incoming connection exists
-        ]
-        mock_conn.cursor.return_value = mock_cursor
-        mock_connect.return_value = mock_conn
-
-        can_connect, error, _ = check_existing_connections("LNA00001P1")
-
-        assert can_connect is False
-        assert "incoming connection" in error
-
-    @patch("casman.assembly.interactive.get_config")
-    @patch("casman.assembly.interactive.sqlite3.connect")
-    def test_check_existing_connections_database_error(self, mock_connect, mock_config):
-        """Test handling database errors."""
-        mock_config.return_value = "test.db"
-        mock_connect.side_effect = sqlite3.Error("Database error")
-
-        can_connect, error, _ = check_existing_connections("ANT00001P1")
-
-        assert can_connect is False
-        assert "Database error" in error
-
-    @patch("casman.assembly.interactive.get_config")
-    @patch("casman.assembly.interactive.sqlite3.connect")
-    def test_check_target_connections_available(self, mock_connect, mock_config):
-        """Test checking target part that can accept connection."""
-        mock_config.return_value = "test.db"
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        mock_cursor.fetchall.return_value = []  # No incoming connections
-        mock_conn.cursor.return_value = mock_cursor
-        mock_connect.return_value = mock_conn
-
-        can_accept, error = check_target_connections("LNA00001P1")
-
-        assert can_accept is True
-        assert error == ""
-
-    @patch("casman.assembly.interactive.get_config")
-    @patch("casman.assembly.interactive.sqlite3.connect")
-    def test_check_target_connections_already_connected(
-        self, mock_connect, mock_config
-    ):
-        """Test checking target part that already has incoming connection."""
-        mock_config.return_value = "test.db"
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        mock_cursor.fetchall.return_value = [("ANT00001P1",)]  # Already has incoming
-        mock_conn.cursor.return_value = mock_cursor
-        mock_connect.return_value = mock_conn
-
-        can_accept, error = check_target_connections("LNA00001P1")
-
-        assert can_accept is False
-        assert "already has an incoming connection" in error
-
-    @patch("casman.assembly.interactive.get_config")
-    @patch("casman.assembly.interactive.sqlite3.connect")
-    def test_check_target_connections_database_error(self, mock_connect, mock_config):
-        """Test handling database errors."""
-        mock_config.return_value = "test.db"
-        mock_connect.side_effect = sqlite3.Error("Database error")
-
-        can_accept, error = check_target_connections("LNA00001P1")
-
-        assert can_accept is False
-        assert "Database error" in error
 
     @patch("casman.assembly.interactive.validate_snap_part")
     @patch("casman.assembly.interactive.get_config")
@@ -663,29 +488,6 @@ class TestAssemblyInteractive:
         is_valid, _, _ = validate_snap_part("INVALID")
         assert is_valid is False
 
-    @patch("casman.assembly.interactive.get_config")
-    @patch("casman.assembly.interactive.sqlite3.connect")
-    def test_check_existing_connections_os_error(self, mock_connect, mock_config):
-        """Test handling of OSError in check_existing_connections."""
-        mock_config.return_value = "test.db"
-        mock_connect.side_effect = OSError("File not found")
-
-        can_connect, error, _ = check_existing_connections("ANT00001P1")
-
-        assert can_connect is False
-        assert "Database error" in error
-
-    @patch("casman.assembly.interactive.get_config")
-    @patch("casman.assembly.interactive.sqlite3.connect")
-    def test_check_target_connections_os_error(self, mock_connect, mock_config):
-        """Test handling of OSError in check_target_connections."""
-        mock_config.return_value = "test.db"
-        mock_connect.side_effect = OSError("File not found")
-
-        can_accept, error = check_target_connections("LNA00001P1")
-
-        assert can_accept is False
-        assert "Database error" in error
 
     def test_validate_snap_part_various_valid_formats(self):
         """Test various valid SNAP part formats."""
@@ -750,50 +552,9 @@ class TestAssemblyMain:
         mock_scanner.assert_called_once()
 
 
-class TestValidNextConnections:
-    """Test VALID_NEXT_CONNECTIONS mapping."""
-
-    def test_valid_next_connections_exists(self):
-        """Test that VALID_NEXT_CONNECTIONS mapping is created."""
-        assert isinstance(VALID_NEXT_CONNECTIONS, dict)
-        assert len(VALID_NEXT_CONNECTIONS) > 0
-
-    def test_antenna_connects_to_lna(self):
-        """Test ANTENNA connects to LNA."""
-        assert "ANTENNA" in VALID_NEXT_CONNECTIONS
-        assert "LNA" in VALID_NEXT_CONNECTIONS["ANTENNA"]
-
-    def test_snap_has_no_outgoing(self):
-        """Test SNAP (terminal) has no outgoing connections."""
-        assert "SNAP" in VALID_NEXT_CONNECTIONS
-        assert VALID_NEXT_CONNECTIONS["SNAP"] == []
-
-
 class TestInteractiveAssemblyScanning:
     """Test interactive assembly scanning workflows."""
 
-    @patch("casman.assembly.interactive.validate_part_in_database")
-    @patch("casman.assembly.interactive.check_existing_connections")
-    @patch("casman.assembly.interactive.check_target_connections")
-    @patch("casman.assembly.connections.record_assembly_connection")
-    @patch("builtins.input")
-    @patch("builtins.print")
-    def test_scan_and_assemble_quit_immediately(
-        self,
-        _mock_print,
-        mock_input,
-        _mock_record,
-        _mock_check_target,
-        _mock_check_existing,
-        _mock_validate,
-    ):
-        """Test quitting scanner immediately."""
-        mock_input.side_effect = ["quit"]
-
-        scan_and_assemble_interactive()
-
-        # Should only ask for first part and then quit
-        assert mock_input.call_count == 1
 
     @patch("casman.assembly.interactive.validate_part_in_database")
     @patch("builtins.input")
@@ -823,128 +584,6 @@ class TestInteractiveAssemblyScanning:
 
         # Should print error message
         assert any("not found" in str(call) for call in mock_print.call_args_list)
-
-    @patch("casman.assembly.interactive.validate_part_in_database")
-    @patch("casman.assembly.interactive.check_existing_connections")
-    @patch("casman.assembly.interactive.validate_connection_rules")
-    @patch("casman.assembly.interactive.validate_chain_directionality")
-    @patch("casman.assembly.interactive.check_target_connections")
-    @patch("casman.assembly.connections.record_assembly_connection")
-    @patch("builtins.input")
-    @patch("builtins.print")
-    def test_scan_and_assemble_successful_connection(
-        self,
-        _mock_print,
-        mock_input,
-        mock_record,
-        mock_check_target,
-        mock_check_dir,
-        mock_check_rules,
-        mock_check_existing,
-        mock_validate,
-    ):
-        """Test successful connection recording."""
-        # Setup mocks for successful connection
-        mock_validate.side_effect = [
-            (True, "ANTENNA", "P1"),  # First part
-            (True, "LNA", "P1"),  # Second part
-        ]
-        mock_check_existing.return_value = (True, "", [])
-        mock_check_rules.return_value = (True, "")
-        mock_check_dir.side_effect = [(True, ""), (True, "")]
-        mock_check_target.return_value = (True, "")
-
-        mock_input.side_effect = ["ANT-P1-00001", "LNA-P1-00001", "quit"]
-
-        scan_and_assemble_interactive()
-
-        # Should record the connection
-        mock_record.assert_called_once()
-
-    @patch("casman.assembly.interactive.validate_part_in_database")
-    @patch("casman.assembly.interactive.check_existing_connections")
-    @patch("casman.assembly.connections.record_assembly_connection")
-    @patch("builtins.input")
-    @patch("builtins.print")
-    def test_scan_and_assemble_existing_connection(
-        self, _mock_print, mock_input, _mock_record, mock_check_existing, mock_validate
-    ):
-        """Test handling existing connection error - function continues without crashing."""
-        mock_validate.return_value = (True, "ANTENNA", "P1")
-        mock_check_existing.return_value = (
-            False,
-            "Part already connects to another part",
-            [("LNA-P1-00001", "LNA")],
-        )
-
-        mock_input.side_effect = ["ANT-P1-00001", "quit"]
-
-        # Should not crash when handling existing connection
-        scan_and_assemble_interactive()
-
-        # Test passes if no exception is raised
-        assert mock_input.called
-
-    @patch("casman.assembly.interactive.validate_part_in_database")
-    @patch("casman.assembly.interactive.check_existing_connections")
-    @patch("casman.assembly.interactive.validate_chain_directionality")
-    @patch("casman.assembly.connections.record_assembly_connection")
-    @patch("builtins.input")
-    @patch("builtins.print")
-    def test_scan_and_assemble_directionality_error(
-        self,
-        _mock_print,
-        mock_input,
-        _mock_record,
-        mock_check_dir,
-        mock_check_existing,
-        mock_validate,
-    ):
-        """Test handling directionality validation error - function continues without crashing."""
-        mock_validate.return_value = (True, "SNAP", "N/A")
-        mock_check_existing.return_value = (True, "", [])
-        mock_check_dir.return_value = (False, "SNAP cannot make outgoing connections")
-
-        mock_input.side_effect = ["SNAP1A00", "quit"]
-
-        # Should not crash when handling directionality error
-        scan_and_assemble_interactive()
-
-        # Test passes if no exception is raised
-        assert mock_input.called
-
-    @patch("casman.assembly.interactive.validate_part_in_database")
-    @patch("casman.assembly.interactive.check_existing_connections")
-    @patch("casman.assembly.interactive.validate_chain_directionality")
-    @patch("casman.assembly.interactive.validate_connection_rules")
-    @patch("builtins.input")
-    @patch("builtins.print")
-    def test_scan_and_assemble_connection_rules_error(
-        self,
-        mock_print,
-        mock_input,
-        mock_check_rules,
-        mock_check_dir,
-        mock_check_existing,
-        mock_validate,
-    ):
-        """Test handling connection rules validation error."""
-        mock_validate.side_effect = [
-            (True, "ANTENNA", "P1"),
-            (True, "SNAP", "N/A"),
-        ]
-        mock_check_existing.return_value = (True, "", [])
-        mock_check_dir.return_value = (True, "")
-        mock_check_rules.return_value = (False, "ANTENNA can only connect to LNA")
-
-        mock_input.side_effect = ["ANT-P1-00001", "SNAP1A00", "quit"]
-
-        scan_and_assemble_interactive()
-
-        # Should print connection rules error
-        assert any(
-            "can only connect to" in str(call) for call in mock_print.call_args_list
-        )
 
 
 class TestInteractiveDisassemblyScanning:
@@ -997,170 +636,53 @@ class TestInteractiveDisassemblyScanning:
         # Verify database was queried
         mock_connect.assert_called()
 
-    @patch("casman.assembly.interactive.get_config")
-    @patch("casman.assembly.interactive.sqlite3.connect")
-    @patch("casman.assembly.connections.record_assembly_disconnection")
-    @patch("builtins.input")
-    @patch("builtins.print")
-    def test_scan_and_disassemble_no_connection(
-        self, _mock_print, mock_input, _mock_record, mock_connect, mock_config
-    ):
-        """Test disassembly when part has no connection - function handles gracefully."""
-        mock_config.return_value = "test.db"
+    def test_scan_and_disassemble_no_connection(self, tmp_path, monkeypatch):
+        """A part with nothing connected is reported and nothing is recorded."""
+        out, rows = _disconnect_session(tmp_path, monkeypatch, [], ["ANT00001P1", "quit"])
 
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        mock_cursor.fetchall.return_value = []  # No connections found
-        mock_conn.cursor.return_value = mock_cursor
-        mock_connect.return_value = mock_conn
+        assert "is not connected to anything" in out
+        assert rows == []
 
-        mock_input.side_effect = ["ANT-P1-00001", "quit"]
+    def test_scan_and_disassemble_successful(self, tmp_path, monkeypatch):
+        """Scanning a part and picking its connection records the disconnection."""
+        out, rows = _disconnect_session(
+            tmp_path, monkeypatch,
+            [("ANT00001P1", "LNA00001P1", "2024-01-01 10:00:00", "connected")],
+            ["ANT00001P1", "1", "quit"],
+        )
 
-        # Should handle no connections gracefully without crashing
-        scan_and_disassemble_interactive()
-
-        # Verify database was queried for connections
-        mock_cursor.fetchall.assert_called()
-
-    @patch("casman.assembly.interactive.validate_part_in_database")
-    @patch("casman.assembly.interactive.get_config")
-    @patch("casman.assembly.interactive.sqlite3.connect")
-    @patch("casman.assembly.connections.record_assembly_disconnection")
-    @patch("builtins.input")
-    @patch("builtins.print")
-    def test_scan_and_disassemble_successful(
-        self,
-        _mock_print,
-        mock_input,
-        mock_record,
-        mock_connect,
-        mock_config,
-        mock_validate,
-    ):
-        """Test successful disassembly."""
-        mock_validate.return_value = (True, "ANTENNA", "P1")
-        mock_config.return_value = "test.db"
-        mock_record.return_value = True
-
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        # fetchall returns list of tuples for connections
-        mock_cursor.fetchall.return_value = [
-            ("ANT-P1-00001", "ANTENNA", "P1", "LNA-P1-00001", "LNA", "P1", "2025-01-01")
-        ]
-        mock_conn.cursor.return_value = mock_cursor
-        mock_connect.return_value = mock_conn
-
-        # User enters part, selects connection 1, then quits
-        mock_input.side_effect = ["ANT-P1-00001", "1", "quit"]
-
-        scan_and_disassemble_interactive()
-
-        # Should record the disconnection
-        mock_record.assert_called_once()
-
-    def test_each_part_has_one_next(self):
-        """Test each non-terminal part connects to exactly one next part."""
-        for part_type, next_parts in VALID_NEXT_CONNECTIONS.items():
-            if part_type != "SNAP":  # SNAP is terminal
-                assert len(next_parts) <= 1  # At most one next connection
+        assert "Disconnection recorded: ANT00001P1 -X-> LNA00001P1" in out
+        assert rows[-1] == ("ANT00001P1", "LNA00001P1", "disconnected")
+        assert get_assembly_connections(str(tmp_path)) == []
 
 
 class TestDisassemblyWorkflows:
     """Test scan_and_disassemble_interactive workflows."""
 
-    @patch("casman.assembly.interactive.get_config")
-    @patch("casman.assembly.interactive.sqlite3.connect")
-    @patch("casman.assembly.connections.record_assembly_disconnection")
-    @patch("builtins.input")
-    @patch("builtins.print")
-    def test_disassemble_multiple_connections_select_first(
-        self, _mock_print, mock_input, mock_record, mock_connect, mock_config
-    ):
-        """Test disassembly with multiple connections, selecting first."""
-        mock_config.return_value = "test.db"
-        mock_record.return_value = True
+    def test_disassemble_multiple_connections_select_first(self, tmp_path, monkeypatch):
+        """With two connections listed newest first, choosing 1 removes the newer one."""
+        out, rows = _disconnect_session(
+            tmp_path, monkeypatch,
+            [("ANT00001P1", "LNA00001P1", "2024-01-01 10:00:00", "connected"),
+             ("LNA00001P1", "CXS00001P1", "2024-01-01 10:05:00", "connected")],
+            ["LNA00001P1", "1", "quit"],
+        )
 
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        # Return multiple connections
-        mock_cursor.fetchall.return_value = [
-            (
-                "ANT-P1-00001",
-                "ANTENNA",
-                "P1",
-                "LNA-P1-00001",
-                "LNA",
-                "P1",
-                "2025-01-01 10:00:00",
-            ),
-            (
-                "ANT-P1-00001",
-                "ANTENNA",
-                "P1",
-                "LNA-P1-00002",
-                "LNA",
-                "P1",
-                "2025-01-01 11:00:00",
-            ),
-        ]
-        mock_conn.cursor.return_value = mock_cursor
-        mock_connect.return_value = mock_conn
+        assert "Found 2 connection(s) for LNA00001P1" in out
+        assert rows[-1] == ("LNA00001P1", "CXS00001P1", "disconnected")
+        assert [c[:2] for c in get_assembly_connections(str(tmp_path))] == [("ANT00001P1", "LNA00001P1")]
 
-        # User enters part, selects connection 1, then quits
-        mock_input.side_effect = ["ANT-P1-00001", "1", "quit"]
+    def test_disassemble_multiple_connections_select_second(self, tmp_path, monkeypatch):
+        """Choosing 2 removes the older connection and leaves the newer one."""
+        out, rows = _disconnect_session(
+            tmp_path, monkeypatch,
+            [("ANT00001P1", "LNA00001P1", "2024-01-01 10:00:00", "connected"),
+             ("LNA00001P1", "CXS00001P1", "2024-01-01 10:05:00", "connected")],
+            ["LNA00001P1", "2", "quit"],
+        )
 
-        scan_and_disassemble_interactive()
-
-        # Should record disconnection of first connection
-        mock_record.assert_called_once()
-        assert mock_record.call_args[1]["connected_to"] == "LNA-P1-00001"
-
-    @patch("casman.assembly.interactive.get_config")
-    @patch("casman.assembly.interactive.sqlite3.connect")
-    @patch("casman.assembly.connections.record_assembly_disconnection")
-    @patch("builtins.input")
-    @patch("builtins.print")
-    def test_disassemble_multiple_connections_select_second(
-        self, _mock_print, mock_input, mock_record, mock_connect, mock_config
-    ):
-        """Test disassembly with multiple connections, selecting second."""
-        mock_config.return_value = "test.db"
-        mock_record.return_value = True
-
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        mock_cursor.fetchall.return_value = [
-            (
-                "ANT-P1-00001",
-                "ANTENNA",
-                "P1",
-                "LNA-P1-00001",
-                "LNA",
-                "P1",
-                "2025-01-01 10:00:00",
-            ),
-            (
-                "ANT-P1-00001",
-                "ANTENNA",
-                "P1",
-                "LNA-P1-00002",
-                "LNA",
-                "P1",
-                "2025-01-01 11:00:00",
-            ),
-        ]
-        mock_conn.cursor.return_value = mock_cursor
-        mock_connect.return_value = mock_conn
-
-        # User enters part, selects connection 2, then quits
-        mock_input.side_effect = ["ANT-P1-00001", "2", "quit"]
-
-        scan_and_disassemble_interactive()
-
-        # Should record disconnection of second connection
-        mock_record.assert_called_once()
-        assert mock_record.call_args[1]["connected_to"] == "LNA-P1-00002"
+        assert rows[-1][2] == "disconnected" and set(rows[-1][:2]) == {"ANT00001P1", "LNA00001P1"}
+        assert [c[:2] for c in get_assembly_connections(str(tmp_path))] == [("LNA00001P1", "CXS00001P1")]
 
     @patch("casman.assembly.interactive.get_config")
     @patch("casman.assembly.interactive.sqlite3.connect")
@@ -1297,41 +819,17 @@ class TestDisassemblyWorkflows:
 
         assert mock_input.call_count == 2
 
-    @patch("casman.assembly.interactive.get_config")
-    @patch("casman.assembly.interactive.sqlite3.connect")
-    @patch("casman.assembly.connections.record_assembly_disconnection")
-    @patch("builtins.input")
-    @patch("builtins.print")
-    def test_disassemble_record_fails(
-        self, _mock_print, mock_input, mock_record, mock_connect, mock_config
-    ):
-        """Test disassembly when record_assembly_disconnection fails."""
-        mock_config.return_value = "test.db"
-        mock_record.return_value = False  # Simulate failure
+    def test_disassemble_record_fails(self, tmp_path, monkeypatch):
+        """If the disconnection cannot be recorded, that is said and nothing changes."""
+        monkeypatch.setattr("casman.assembly.connections.record_assembly_disconnection", lambda **kwargs: False)
+        out, rows = _disconnect_session(
+            tmp_path, monkeypatch,
+            [("ANT00001P1", "LNA00001P1", "2024-01-01 10:00:00", "connected")],
+            ["ANT00001P1", "1", "quit"],
+        )
 
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        mock_cursor.fetchall.return_value = [
-            (
-                "ANT-P1-00001",
-                "ANTENNA",
-                "P1",
-                "LNA-P1-00001",
-                "LNA",
-                "P1",
-                "2025-01-01 10:00:00",
-            ),
-        ]
-        mock_conn.cursor.return_value = mock_cursor
-        mock_connect.return_value = mock_conn
-
-        # User enters part, selects connection 1, then quits
-        mock_input.side_effect = ["ANT-P1-00001", "1", "quit"]
-
-        scan_and_disassemble_interactive()
-
-        # Should attempt to record but fail gracefully
-        mock_record.assert_called_once()
+        assert "Failed to record disconnection" in out
+        assert rows == [("ANT00001P1", "LNA00001P1", "connected")]
 
     @patch("casman.assembly.interactive.get_config")
     @patch("casman.assembly.interactive.sqlite3.connect")
@@ -1352,40 +850,17 @@ class TestDisassemblyWorkflows:
 
         assert mock_input.call_count == 2
 
-    @patch("casman.assembly.interactive.get_config")
-    @patch("casman.assembly.interactive.sqlite3.connect")
-    @patch("builtins.input")
-    @patch("builtins.print")
-    def test_disassemble_connection_as_target(
-        self, _mock_print, mock_input, mock_connect, mock_config
-    ):
-        """Test disassembly where queried part is the target (connected_to) in connection."""
-        mock_config.return_value = "test.db"
+    def test_disassemble_connection_as_target(self, tmp_path, monkeypatch):
+        """Scanning the part on the receiving end finds and removes the connection too."""
+        out, rows = _disconnect_session(
+            tmp_path, monkeypatch,
+            [("ANT00001P1", "LNA00001P1", "2024-01-01 10:00:00", "connected")],
+            ["LNA00001P1", "1", "quit"],
+        )
 
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        # Part is connected_to, not part_number
-        mock_cursor.fetchall.return_value = [
-            (
-                "ANT-P1-00001",
-                "ANTENNA",
-                "P1",
-                "LNA-P1-00001",
-                "LNA",
-                "P1",
-                "2025-01-01 10:00:00",
-            ),
-        ]
-        mock_conn.cursor.return_value = mock_cursor
-        mock_connect.return_value = mock_conn
-
-        # Query for the LNA part (which is connected_to in the record)
-        mock_input.side_effect = ["LNA-P1-00001", "quit"]
-
-        scan_and_disassemble_interactive()
-
-        # Should find the connection even though part is target
-        assert mock_cursor.fetchall.called
+        assert "Found 1 connection(s) for LNA00001P1" in out
+        assert rows[-1][2] == "disconnected" and set(rows[-1][:2]) == {"ANT00001P1", "LNA00001P1"}
+        assert get_assembly_connections(str(tmp_path)) == []
 
 
 class TestKeyboardInterruptHandling:
@@ -1446,25 +921,6 @@ class TestErrorHandlingPaths:
         assert part_type == ""
         assert polarization == ""
 
-    @patch("casman.assembly.interactive.get_config")
-    def test_check_existing_connections_config_none(self, mock_config):
-        """Test check_existing_connections when config returns None."""
-        mock_config.return_value = None
-
-        can_connect, error, _ = check_existing_connections("ANT-P1-00001")
-
-        assert can_connect is False
-        assert "Database error" in error
-
-    @patch("casman.assembly.interactive.get_config")
-    def test_check_target_connections_config_none(self, mock_config):
-        """Test check_target_connections when config returns None."""
-        mock_config.return_value = None
-
-        can_accept, error = check_target_connections("LNA-P1-00001")
-
-        assert can_accept is False
-        assert "Database error" in error
 
     @patch("casman.assembly.interactive.get_config")
     @patch("casman.assembly.interactive.sqlite3.connect")
@@ -1479,29 +935,6 @@ class TestErrorHandlingPaths:
         assert part_type == ""
         assert polarization == ""
 
-    @patch("casman.assembly.interactive.get_config")
-    @patch("casman.assembly.interactive.sqlite3.connect")
-    def test_check_existing_connections_io_error(self, mock_connect, mock_config):
-        """Test check_existing_connections with IOError."""
-        mock_config.return_value = "test.db"
-        mock_connect.side_effect = IOError("I/O error")
-
-        can_connect, error, _ = check_existing_connections("ANT-P1-00001")
-
-        assert can_connect is False
-        assert "Database error" in error
-
-    @patch("casman.assembly.interactive.get_config")
-    @patch("casman.assembly.interactive.sqlite3.connect")
-    def test_check_target_connections_io_error(self, mock_connect, mock_config):
-        """Test check_target_connections with IOError."""
-        mock_config.return_value = "test.db"
-        mock_connect.side_effect = IOError("I/O error")
-
-        can_accept, error = check_target_connections("LNA-P1-00001")
-
-        assert can_accept is False
-        assert "Database error" in error
 
     @patch("casman.assembly.interactive.get_config")
     @patch("casman.assembly.interactive.sqlite3.connect")

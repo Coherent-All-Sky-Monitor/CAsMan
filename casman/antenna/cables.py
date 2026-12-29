@@ -193,15 +193,9 @@ def _live_links(db_path: str) -> Dict[str, str]:
 
     A pair is connected when its latest event (by time, then by id) says so.
     """
-    latest: Dict[tuple, tuple] = {}
-    with sqlite3.connect(db_path) as conn:
-        for source, target, status in conn.execute(
-            "SELECT part_number, connected_to, connection_status FROM assembly "
-            "WHERE part_number IS NOT NULL AND connected_to IS NOT NULL "
-            "ORDER BY scan_time, id"
-        ):
-            latest[tuple(sorted((source, target)))] = (source, target, status)
-    return {s: t for s, t, status in latest.values() if status == "connected"}
+    from casman.assembly.rules import live_connections
+
+    return {c["part_number"]: c["connected_to"] for c in reversed(live_connections(db_path=db_path))}
 
 
 def _db_path(name: str, db_dir: Optional[str]) -> str:

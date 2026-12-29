@@ -113,61 +113,12 @@ def get_duplicate_connections(
         Dictionary mapping part numbers to list of (connected_to, scan_time, connected_scan_time) tuples
         for parts that appear multiple times in the database.
     """
-    import sqlite3
+    from casman.assembly.rules import live_connections
 
-    from casman.database.connection import get_database_path
-
-    try:
-        db_path = get_database_path("assembled_casm.db", db_dir)
-        with sqlite3.connect(db_path) as conn:
-            cursor = conn.cursor()
-            # Get latest status for each part pair (checking both directions)
-            cursor.execute(
-                """
-                WITH latest_connections AS (
-                    SELECT 
-                        CASE 
-                            WHEN part_number < connected_to THEN part_number
-                            ELSE connected_to
-                        END as part_a,
-                        CASE 
-                            WHEN part_number < connected_to THEN connected_to
-                            ELSE part_number
-                        END as part_b,
-                        MAX(scan_time) as latest_time
-                    FROM assembly
-                    WHERE part_number IS NOT NULL AND connected_to IS NOT NULL
-                    GROUP BY part_a, part_b
-                ),
-                pair_status AS (
-                    SELECT 
-                        a.part_number,
-                        a.connected_to,
-                        a.scan_time,
-                        a.connected_scan_time,
-                        a.connection_status
-                    FROM assembly a
-                    INNER JOIN latest_connections lc
-                    ON (
-                        (a.part_number = lc.part_a AND a.connected_to = lc.part_b) OR
-                        (a.part_number = lc.part_b AND a.connected_to = lc.part_a)
-                    )
-                    AND a.scan_time = lc.latest_time
-                )
-                SELECT DISTINCT 
-                    ps.part_number, 
-                    ps.connected_to, 
-                    ps.scan_time, 
-                    ps.connected_scan_time
-                FROM pair_status ps
-                WHERE ps.connection_status = 'connected'
-                ORDER BY ps.scan_time
-                """
-            )
-            records = cursor.fetchall()
-    except sqlite3.Error as e:
-        logger.error("Database error getting duplicate connections: %s", e)
-        return {}
+    records = [
+        (c["part_number"], c["connected_to"], c["scan_time"], c["connected_scan_time"])
+        for c in sorted(live_connections(db_dir=db_dir), key=lambda c: (c["scan_time"] or "", c["id"]))
+    ]
 
     # Group connections by part number
     part_connections: Dict[str, List[Tuple[str, str, str]]] = {}

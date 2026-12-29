@@ -30,7 +30,7 @@ Provides web interface for scanning, connecting, and disconnecting parts.
 - `get_connections()` - Get all active connections for a part
 - `check_snap_ports()` - Check which SNAP ports are already connected for a given chassis and slot
 - `format_snap_part_route()` - Format SNAP part number from chassis, slot, and port
-- `record_connection()` - Record a new connection between two parts, preventing duplicates
+- `record_connection()` - Record a new connection between two parts, if the rules allow it
 - `record_disconnection()` - Record a disconnection between two parts
 - `remove_part()` - Disconnect a part from everything it is connected to, as one unit
 - `replace_part()` - Put a new part in an old part's place, as one unit
@@ -163,7 +163,7 @@ Validate SNAP part number format (SNAP<chassis><slot><port>).
 
 **Signature:** `validate_connection_sequence(first_type: str, second_type: str) -> Tuple[bool, str]`
 
-Validate that connection follows the proper chain sequence.
+Validate that connection follows the proper chain sequence. The order comes from :func:`casman.assembly.rules.chain_order`; recording a connection checks this and every other rule with ``check_connection``.
 
 ---
 
@@ -275,7 +275,7 @@ Format SNAP part number from chassis, slot, and port.
 
 **Signature:** `record_connection()`
 
-Record a new connection between two parts, preventing duplicates.
+Record a new connection between two parts, if the rules allow it.
 
 ---
 

@@ -13,6 +13,7 @@ from typing import Dict, List, Optional, Tuple
 from flask import Blueprint, jsonify, render_template_string, request, send_from_directory
 
 from casman.antenna.cables import coax_length_m
+from casman.assembly.rules import is_snap_part, live_connections
 from casman.web.diagnostics import summary_for as part_diagnostics_summary
 from casman.assembly.jumper import jumper_for_snap_port
 from casman.config import get_config
@@ -68,35 +69,18 @@ def _connected_rows() -> List[Tuple[str, str, Optional[str], Optional[str]]]:
     parts (in either direction) is connected when its latest event says so;
     "latest" is by ``scan_time`` and, within the same second, by ``id``.
 
-    The log is read once and the latest event per pair is picked here. (The
-    same question asked in SQL joined the table to itself and took time that
-    grew with the square of the number of events.)
+    Worked out by :func:`casman.assembly.rules.live_connections`, the one
+    place that answers this for the whole of CAsMan.
 
     Returns (part_number, connected_to, scan_time, connected_scan_time) rows.
     """
     db_path = get_config("CASMAN_ASSEMBLED_DB", "database/assembled_casm.db")
     if db_path is None:
         raise ValueError("Database path for assembled_casm.db is not set.")
-
-    conn = sqlite3.connect(db_path)
-    try:
-        events = conn.execute(
-            "SELECT part_number, connected_to, scan_time, connected_scan_time, connection_status "
-            "FROM assembly "
-            "WHERE part_number IS NOT NULL AND connected_to IS NOT NULL "
-            "ORDER BY scan_time, id"
-        ).fetchall()
-    finally:
-        conn.close()
-
-    latest: Dict[Tuple[str, str], tuple] = {}
-    for event in events:  # oldest first, so the last one seen per pair is the latest
-        source, target = event[0], event[1]
-        latest[(source, target) if source < target else (target, source)] = event
-
-    rows = [event[:4] for event in latest.values() if event[4] == "connected"]
-    rows.sort(key=lambda row: row[2] or "", reverse=True)
-    return rows
+    return [
+        (c["part_number"], c["connected_to"], c["scan_time"], c["connected_scan_time"])
+        for c in live_connections(db_path=db_path)
+    ]
 
 
 def get_all_chains(
@@ -1140,7 +1124,7 @@ def snap_ports():
     }
 
     selected_port = request.args.get('port', '').strip().upper()
-    if not re.match(r"^SNAP[1-4][A-K](0\d|1[01])$", selected_port):
+    if not is_snap_part(selected_port):
         selected_port = ''
 
     def port_info(chassis: int, slot: str, port: int) -> dict:

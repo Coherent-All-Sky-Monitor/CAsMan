@@ -5,13 +5,7 @@ This module handles querying assembly connection data and generating
 statistics from the assembled database.
 """
 
-import logging
-import sqlite3
 from typing import List, Optional, Tuple
-
-from casman.database.connection import get_database_path
-
-logger = logging.getLogger(__name__)
 
 
 def get_assembly_connections(
@@ -41,59 +35,10 @@ def get_assembly_connections(
     ...     print(f"{part} -> {connected} at {time}")
     ANTP1-00001 -> LNA-P1-00001 at 2024-01-01 10:00:00
     """
-    try:
-        db_path = get_database_path("assembled_casm.db", db_dir)
+    from casman.assembly.rules import live_connections
 
-        with sqlite3.connect(db_path) as conn:
-            cursor = conn.cursor()
-            # Get latest status for each part pair (checking both directions)
-            # Only include if most recent status is 'connected'
-            cursor.execute(
-                """
-                WITH latest_connections AS (
-                    SELECT 
-                        CASE 
-                            WHEN part_number < connected_to THEN part_number
-                            ELSE connected_to
-                        END as part_a,
-                        CASE 
-                            WHEN part_number < connected_to THEN connected_to
-                            ELSE part_number
-                        END as part_b,
-                        MAX(scan_time) as latest_time
-                    FROM assembly
-                    WHERE part_number IS NOT NULL AND connected_to IS NOT NULL
-                    GROUP BY part_a, part_b
-                ),
-                pair_status AS (
-                    SELECT 
-                        a.part_number,
-                        a.connected_to,
-                        a.scan_time,
-                        a.part_type,
-                        a.polarization,
-                        a.connection_status
-                    FROM assembly a
-                    INNER JOIN latest_connections lc
-                    ON (
-                        (a.part_number = lc.part_a AND a.connected_to = lc.part_b) OR
-                        (a.part_number = lc.part_b AND a.connected_to = lc.part_a)
-                    )
-                    AND a.scan_time = lc.latest_time
-                )
-                SELECT DISTINCT 
-                    ps.part_number, 
-                    ps.connected_to, 
-                    ps.scan_time, 
-                    ps.part_type, 
-                    ps.polarization
-                FROM pair_status ps
-                WHERE ps.connection_status = 'connected'
-                ORDER BY ps.scan_time
-            """
-            )
-            return cursor.fetchall()
-
-    except sqlite3.Error as e:
-        logger.error("Database error getting connections: %s", e)
-        return []
+    links = sorted(live_connections(db_dir=db_dir), key=lambda c: (c["scan_time"] or "", c["id"]))
+    return [
+        (c["part_number"], c["connected_to"], c["scan_time"], c["part_type"], c["polarization"])
+        for c in links
+    ]

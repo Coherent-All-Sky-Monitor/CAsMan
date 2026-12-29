@@ -264,64 +264,14 @@ def get_current_connections(
     ``polarization``, ``connected_to``, ``connected_to_type``,
     ``connected_polarization`` and ``scan_time``; empty on a database error.
     """
-    try:
-        if db_path is None:
-            db_path = get_database_path("assembled_casm.db", db_dir)
-        with sqlite3.connect(db_path) as conn:
-            cursor = conn.cursor()
-            cursor.execute(
-                """
-                WITH normalized_pairs AS (
-                    SELECT 
-                        CASE WHEN part_number < connected_to 
-                            THEN part_number ELSE connected_to END as part1,
-                        CASE WHEN part_number < connected_to 
-                            THEN connected_to ELSE part_number END as part2,
-                        part_number,
-                        part_type,
-                        polarization,
-                        connected_to,
-                        connected_to_type,
-                        connected_polarization,
-                        connection_status,
-                        scan_time
-                    FROM assembly
-                    WHERE part_number = ? OR connected_to = ?
-                ),
-                latest_per_pair AS (
-                    SELECT part1, part2, MAX(scan_time) as max_time
-                    FROM normalized_pairs
-                    GROUP BY part1, part2
-                )
-                SELECT np.part_number, np.part_type, np.polarization, 
-                       np.connected_to, np.connected_to_type, np.connected_polarization,
-                       np.scan_time
-                FROM normalized_pairs np
-                INNER JOIN latest_per_pair lpp
-                    ON np.part1 = lpp.part1 
-                    AND np.part2 = lpp.part2 
-                    AND np.scan_time = lpp.max_time
-                WHERE np.connection_status = 'connected'
-                ORDER BY np.scan_time DESC
-                """,
-                (part_number, part_number),
-            )
-            rows = cursor.fetchall()
-            return [
-                {
-                    "part_number": row[0],
-                    "part_type": row[1],
-                    "polarization": row[2],
-                    "connected_to": row[3],
-                    "connected_to_type": row[4],
-                    "connected_polarization": row[5],
-                    "scan_time": row[6],
-                }
-                for row in rows
-            ]
-    except sqlite3.Error as e:
-        logger.error("Database error getting connections: %s", e)
-        return []
+    from casman.assembly.rules import live_connections
+
+    keys = ("part_number", "part_type", "polarization", "connected_to",
+            "connected_to_type", "connected_polarization", "scan_time")
+    return [
+        {key: link[key] for key in keys}
+        for link in live_connections((part_number,), db_dir=db_dir, db_path=db_path)
+    ]
 
 
 def link_matching_long_coax(short_coax: str, db_dir: Optional[str] = None) -> Optional[str]:

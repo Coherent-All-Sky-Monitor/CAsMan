@@ -20,6 +20,7 @@ from casman.assembly.connections import (
     record_assembly_disconnection,
     record_assembly_events,
 )
+from casman.assembly.rules import chain_order, check_connection, is_snap_part, snap_input_polarization
 from casman.assembly.jumper import (
     cable_number_for_position,
     jumper_for_snap_port,
@@ -84,37 +85,23 @@ def get_part_details(part_number: str) -> Optional[Tuple[str, str]]:
 
 def validate_snap_part(part_number: str) -> bool:
     """Validate SNAP part number format (SNAP<chassis><slot><port>)."""
-    import re
-
-    # Format: SNAP<chassis 1-4><slot A-K><port 00-11>
-    pattern = r"^SNAP[1-4][A-K](0[0-9]|1[01])$"
-    return bool(re.match(pattern, part_number))
+    return is_snap_part(part_number)
 
 
 def validate_connection_sequence(first_type: str, second_type: str) -> Tuple[bool, str]:
-    """Validate that connection follows the proper chain sequence."""
-    # Build valid chain from config (sorted by key order)
-    VALID_CHAIN = [name for _, (name, _) in sorted(PART_TYPES.items())]
+    """Validate that connection follows the proper chain sequence.
 
-    try:
-        first_idx = VALID_CHAIN.index(first_type)
-        second_idx = VALID_CHAIN.index(second_type)
-
-        # Second part must be exactly the next in chain
-        if second_idx != first_idx + 1:
-            valid_next = (
-                VALID_CHAIN[first_idx + 1]
-                if first_idx < len(VALID_CHAIN) - 1
-                else "none"
-            )
-            return (
-                False,
-                f"{first_type} can only connect to {valid_next}, not {second_type}",
-            )
-
-        return True, ""
-    except ValueError:
+    The order comes from :func:`casman.assembly.rules.chain_order`; recording
+    a connection checks this and every other rule with ``check_connection``.
+    """
+    order = chain_order()
+    if first_type not in order or second_type not in order:
         return False, f"Invalid part type in connection: {first_type} or {second_type}"
+    position = order.index(first_type)
+    valid_next = order[position + 1] if position + 1 < len(order) else "none"
+    if second_type != valid_next:
+        return False, f"{first_type} can only connect to {valid_next}, not {second_type}"
+    return True, ""
 
 
 def format_snap_part(chassis: int, slot: str, port: int) -> str:
@@ -139,9 +126,15 @@ def snap_polarization_error(part_number: str, polarization, snap_part: str) -> O
     reverse.
     """
     pol = pol_number(polarization)
-    match = re.match(r"^SNAP[1-4][A-K](\d{2})$", str(snap_part))
-    if pol is None or not match:
+    input_pol = snap_input_polarization(snap_part)
+    if pol is None or input_pol is None or input_pol == pol:
         return None
+    port = int(str(snap_part)[6:])
+    return (
+        f"Polarization mismatch: {part_number} is P{pol} but {snap_part} "
+        f"(ADC {port}) is a P{input_pol} input. P1 parts use even ADC ports "
+        f"(A inputs), P2 parts use odd ADC ports (B inputs)."
+    )
     port = int(match.group(1))
     input_pol = port % 2 + 1
     if input_pol != pol:
@@ -518,7 +511,7 @@ def format_snap_part_route():
 
 @scanner_bp.route("/api/record-connection", methods=["POST"])
 def record_connection():
-    """Record a new connection between two parts, preventing duplicates."""
+    """Record a new connection between two parts, if the rules allow it."""
     data = request.json
 
     try:
@@ -529,55 +522,12 @@ def record_connection():
         connected_to_type = data["connected_to_type"]
         connected_polarization = data["connected_polarization"]
 
-        # Validate polarization match (SNAP excluded as it's N/A)
-        if part_type != "SNAP" and connected_to_type != "SNAP":
-            if polarization != connected_polarization:
-                return jsonify(
-                    {
-                        "success": False,
-                        "error": f"Polarization mismatch: {part_type} is P{polarization} but {connected_to_type} is P{connected_polarization}. Parts must have matching polarization.",
-                    }
-                )
-
-        # SNAP inputs are polarization-specific: even ADC ports carry P1
-        # ("A" inputs), odd ADC ports carry P2 ("B" inputs).
-        if connected_to_type == "SNAP":
-            snap_error = snap_polarization_error(part_number, polarization, connected_to)
-            if snap_error:
-                return jsonify({"success": False, "error": snap_error})
-
-        # Validate connection sequence (e.g., BACBOARD must connect to SNAP)
-        is_valid_seq, seq_error = validate_connection_sequence(
-            part_type, connected_to_type
-        )
-        if not is_valid_seq:
-            return jsonify({"success": False, "error": seq_error})
-
-        # Check if this exact connection already exists
-        existing = get_existing_connections(part_number)
-        for conn in existing:
-            # Check if part_number is already connected to this specific part
-            if (
-                conn["part_number"] == part_number
-                and conn["connected_to"] == connected_to
-            ):
-                return jsonify(
-                    {
-                        "success": False,
-                        "error": f"{part_number} is already connected to {connected_to}",
-                    }
-                )
-            # Check if the connected_to part is already connected to part_number (reverse)
-            if (
-                conn["part_number"] == connected_to
-                and conn["connected_to"] == part_number
-            ):
-                return jsonify(
-                    {
-                        "success": False,
-                        "error": f"{connected_to} is already connected to {part_number}",
-                    }
-                )
+        # Every rule (both parts exist, chain order, polarization, one
+        # connection out and one in) is checked here on the server, whatever
+        # the page that sent the request did or did not check.
+        problem = check_connection(part_number, connected_to)
+        if problem:
+            return jsonify({"success": False, "error": problem})
 
         current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 

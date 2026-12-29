@@ -36,6 +36,35 @@ in the assembled database.
 - `get_current_connections()` - Connections a part is in right now, in either direction
 - `link_matching_long_coax()` - Record short coax -> long coax for a cable pair, if it is not there yet
 
+### rules
+
+The rules for what may be connected to what, and what is connected now.
+
+Everything that records a connection, on the web scanner or the command
+line, asks this module first, so the rules are written once:
+
+* both parts exist (a SNAP input is not in the parts table; it has to be a
+  well-formed input name);
+* the chain order is kept: each part type connects to the next one only
+  (antenna -> LNA -> short coax -> long coax -> backboard -> SNAP);
+* polarizations agree: P1 with P1 and P2 with P2, and into a SNAP input
+  P1 on even ADC ports ("A" inputs), P2 on odd ADC ports ("B" inputs);
+* a part feeds one part and is fed by one part.
+
+The assembly table is a log of connect / disconnect events, so "connected
+now" means: the latest event for that pair of parts says connected. Latest
+is by ``scan_time`` and, within the same second, by ``id``.
+:func:`live_connections` is the one place that works this out.
+
+**Functions:**
+- `is_snap_part()` - True for a well-formed SNAP input name such as ``SNAP1A00``
+- `chain_order()` - Part type names in the order they are connected, from the config
+- `pol_of()` - A polarization written as 1, '1', 'P1' or 'A' (2, '2', 'P2', 'B') as 1 or 2
+- `live_connections()` - The connections that are live now, newest first
+- `part_details()` - (type name, polarization 1/2) of a part, or None if it does not exist
+- `snap_input_polarization()` - Polarization a SNAP input takes: even ADC ports P1, odd ADC ports P2
+- `check_connection()` - Why ``source -> target`` may not be recorded, or None if it may
+
 ### interactive
 
 Interactive assembly operations for CAsMan.
@@ -44,13 +73,8 @@ This module provides interactive command-line interfaces for scanning
 and assembling parts.
 
 **Functions:**
-- `validate_connection_rules()` - Validate that the connection follows the defined chain rules
-- `validate_chain_directionality()` - Validate that parts follow proper chain directionality rules
-- `check_existing_connections()` - Check if a part already has existing connections to prevent duplicates/branches
-- `check_target_connections()` - Check if the target part can accept a new connection
 - `validate_part_in_database()` - Validate if a part exists in the parts database or SNAP mapping
 - `validate_snap_part()` - Validate a SNAP part format (SNAP<chassis><slot><port>)
-- `connection_conflict()` - Why ``first_part -> connected_part`` may not be recorded, or ''
 - `connect_backboard_interactive()` - Connect a backboard to its SNAP input by way of the jumper cable
 - `scan_and_assemble_interactive()` - Interactive scanning and assembly function
 - `scan_and_disassemble_interactive()` - Interactive scanning and disassembly function
@@ -318,60 +342,88 @@ Record short coax -> long coax for a cable pair, if it is not there yet. The sho
 
 ---
 
+## Rules Module Details
+
+Everything that records a connection, on the web scanner or the command
+line, asks this module first, so the rules are written once:
+
+* both parts exist (a SNAP input is not in the parts table; it has to be a
+  well-formed input name);
+* the chain order is kept: each part type connects to the next one only
+  (antenna -> LNA -> short coax -> long coax -> backboard -> SNAP);
+* polarizations agree: P1 with P1 and P2 with P2, and into a SNAP input
+  P1 on even ADC ports ("A" inputs), P2 on odd ADC ports ("B" inputs);
+* a part feeds one part and is fed by one part.
+
+The assembly table is a log of connect / disconnect events, so "connected
+now" means: the latest event for that pair of parts says connected. Latest
+is by ``scan_time`` and, within the same second, by ``id``.
+:func:`live_connections` is the one place that works this out.
+
+## Functions
+
+### is_snap_part
+
+**Signature:** `is_snap_part(part_number: str) -> bool`
+
+True for a well-formed SNAP input name such as ``SNAP1A00``.
+
+---
+
+### chain_order
+
+**Signature:** `chain_order() -> List[str]`
+
+Part type names in the order they are connected, from the config.
+
+---
+
+### pol_of
+
+**Signature:** `pol_of(value) -> Optional[int]`
+
+A polarization written as 1, '1', 'P1' or 'A' (2, '2', 'P2', 'B') as 1 or 2.
+
+---
+
+### live_connections
+
+**Signature:** `live_connections(parts: Optional[Tuple[str, ...]]) -> List[dict]`
+
+The connections that are live now, newest first. Each is a dict with ``part_number``, ``part_type``, ``polarization``, ``connected_to``, ``connected_to_type``, ``connected_polarization``, ``scan_time``, ``connected_scan_time`` and ``id`` (of the event row). ``parts`` limits the answer to connections touching any of those parts (in either direction). ``as_of`` ('YYYY-MM-DD HH:MM:SS') ignores events after that time. A missing or unreadable database gives an empty list.
+
+---
+
+### part_details
+
+**Signature:** `part_details(part_number: str, db_dir: Optional[str]) -> Optional[Tuple[str, Optional[int]]]`
+
+(type name, polarization 1/2) of a part, or None if it does not exist. A well-formed SNAP input is ("SNAP", None); it has no polarization of its own, the input number decides which one it takes.
+
+---
+
+### snap_input_polarization
+
+**Signature:** `snap_input_polarization(snap_part: str) -> Optional[int]`
+
+Polarization a SNAP input takes: even ADC ports P1, odd ADC ports P2.
+
+---
+
+### check_connection
+
+**Signature:** `check_connection(source: str, target: str, db_dir: Optional[str]) -> Optional[str]`
+
+Why ``source -> target`` may not be recorded, or None if it may. Applies every rule in the module docstring, judged on the parts table and on what is connected now.
+
+---
+
 ## Interactive Module Details
 
 This module provides interactive command-line interfaces for scanning
 and assembling parts.
 
 ## Functions
-
-### validate_connection_rules
-
-**Signature:** `validate_connection_rules(first_part: str, first_type: str, connected_part: str, connected_type: str) -> Tuple[bool, str]`
-
-Validate that the connection follows the defined chain rules.
-
-**Returns:**
-
-tuple[bool, str]: (is_valid, error_message)
-
----
-
-### validate_chain_directionality
-
-**Signature:** `validate_chain_directionality(part_type: str, connection_direction: str) -> Tuple[bool, str]`
-
-Validate that parts follow proper chain directionality rules.
-
-**Returns:**
-
-tuple[bool, str]: (is_valid, error_message)
-
----
-
-### check_existing_connections
-
-**Signature:** `check_existing_connections(part_number: str) -> Tuple[bool, str, List]`
-
-Check if a part already has existing connections to prevent duplicates/branches.
-
-**Returns:**
-
-tuple[bool, str, list]: (can_connect, error_message, existing_connections)
-
----
-
-### check_target_connections
-
-**Signature:** `check_target_connections(connected_part: str) -> Tuple[bool, str]`
-
-Check if the target part can accept a new connection.
-
-**Returns:**
-
-tuple[bool, str]: (can_accept, error_message)
-
----
 
 ### validate_part_in_database
 
@@ -394,14 +446,6 @@ Validate a SNAP part format (SNAP<chassis><slot><port>).
 **Returns:**
 
 tuple[bool, str, str]: (is_valid, part_type, polarization)
-
----
-
-### connection_conflict
-
-**Signature:** `connection_conflict(first_part: str, connected_part: str) -> str`
-
-Why ``first_part -> connected_part`` may not be recorded, or ''. Each part has at most one outgoing and one incoming connection. This looks at the connections that are live now (the latest event per pair), so a part that was disconnected is free again.
 
 ---
 

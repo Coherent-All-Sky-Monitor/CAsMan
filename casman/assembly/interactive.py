@@ -17,182 +17,10 @@ from casman.assembly.jumper import (
     jumper_for_snap_port,
     pol_number,
 )
+from casman.assembly.rules import check_connection, live_connections
 from casman.config import get_config
-from casman.parts.types import load_part_types
 
 logger = logging.getLogger(__name__)
-
-# Load part types from config to build connection chain
-PART_TYPES = load_part_types()
-
-# Build the valid connection chain sequence from config (ordered by key)
-VALID_CONNECTION_CHAIN = [name for _, (name, _) in sorted(PART_TYPES.items())]
-
-# Create mapping for valid next connections dynamically
-VALID_NEXT_CONNECTIONS = {}
-for i, part_type in enumerate(VALID_CONNECTION_CHAIN):
-    if i < len(VALID_CONNECTION_CHAIN) - 1:
-        VALID_NEXT_CONNECTIONS[part_type] = [VALID_CONNECTION_CHAIN[i + 1]]
-    else:
-        VALID_NEXT_CONNECTIONS[part_type] = []  # Terminal - no outgoing connections
-
-
-def validate_connection_rules(
-    first_part: str, first_type: str, connected_part: str, connected_type: str
-) -> Tuple[bool, str]:
-    """
-    Validate that the connection follows the defined chain rules.
-
-    Args:
-        first_part (str): The part making the connection
-        first_type (str): The type of the first part
-        connected_part (str): The part being connected to
-        connected_type (str): The type of the connected part
-
-    Returns:
-        tuple[bool, str]: (is_valid, error_message)
-    """
-    # Check if the connection sequence is valid
-    valid_next = VALID_NEXT_CONNECTIONS.get(first_type, [])
-    if connected_type not in valid_next:
-        return (
-            False,
-            f"'{first_type}' can only connect to {', '.join(valid_next) if valid_next else 'no other parts'}, not '{connected_type}'",
-        )
-
-    return True, ""
-
-
-def validate_chain_directionality(
-    part_type: str, connection_direction: str
-) -> Tuple[bool, str]:
-    """
-    Validate that parts follow proper chain directionality rules.
-
-    Args:
-        part_type (str): The type of the part (ANTENNA, LNA, etc.)
-        connection_direction (str): Either 'outgoing' or 'incoming'
-
-    Returns:
-        tuple[bool, str]: (is_valid, error_message)
-    """
-    # First part type (ANTENNA) can only have outgoing connections
-    if part_type == "ANTENNA" and connection_direction == "incoming":
-        return (
-            False,
-            "ANTENNA parts can only make outgoing connections. They cannot receive incoming connections.",
-        )
-
-    # Final part type (SNAP) can only have incoming connections
-    if part_type == "SNAP" and connection_direction == "outgoing":
-        return (
-            False,
-            "SNAP parts can only receive incoming connections. They cannot make outgoing connections.",
-        )
-
-    return True, ""
-
-
-def check_existing_connections(part_number: str) -> Tuple[bool, str, List]:
-    """
-    Check if a part already has existing connections to prevent duplicates/branches.
-
-    Args:
-        part_number (str): The part number to check
-
-    Returns:
-        tuple[bool, str, list]: (can_connect, error_message, existing_connections)
-    """
-    try:
-        db_path = get_config("CASMAN_ASSEMBLED_DB", "database/assembled_casm.db")
-        if db_path is None:
-            raise ValueError("Database path for assembled_casm.db is not set.")
-
-        conn = sqlite3.connect(db_path)
-        c = conn.cursor()
-
-        # Check outgoing connections (this part connects to others)
-        c.execute(
-            "SELECT connected_to, connected_to_type FROM assembly WHERE part_number = ? AND connection_status = 'connected'",
-            (part_number,),
-        )
-        outgoing_connections = c.fetchall()
-
-        # Check incoming connections (other parts connect to this part)
-        c.execute(
-            "SELECT part_number, part_type FROM assembly WHERE connected_to = ? AND connection_status = 'connected'",
-            (part_number,),
-        )
-        incoming_connections = c.fetchall()
-
-        conn.close()
-
-        # Rules:
-        # 1. Each part can only have ONE outgoing connection (no branching)
-        # 2. Each part (including SNAP) can only have ONE incoming connection (no multiple inputs)
-
-        if outgoing_connections:
-            existing_target = outgoing_connections[0][0]
-            return (
-                False,
-                f"Part {part_number} already connects to {existing_target}. Remove existing connection first.",
-                outgoing_connections,
-            )
-
-        # ALL parts (including SNAP) can only have one incoming connection
-        if incoming_connections:
-            existing_source = incoming_connections[0][0]
-            return (
-                False,
-                f"Part {part_number} already has an incoming connection from {existing_source}. Each part can only have one input.",
-                incoming_connections,
-            )
-
-        return True, "", []
-
-    except (sqlite3.Error, OSError, IOError, ValueError) as e:
-        logger.error("Error checking existing connections for %s: %s", part_number, e)
-        return False, f"Database error: {e}", []
-
-
-def check_target_connections(connected_part: str) -> Tuple[bool, str]:
-    """
-    Check if the target part can accept a new connection.
-
-    Args:
-        connected_part (str): The part that will be connected to
-
-    Returns:
-        tuple[bool, str]: (can_accept, error_message)
-    """
-    try:
-        db_path = get_config("CASMAN_ASSEMBLED_DB", "database/assembled_casm.db")
-        if db_path is None:
-            raise ValueError("Database path for assembled_casm.db is not set.")
-
-        conn = sqlite3.connect(db_path)
-        c = conn.cursor()
-
-        # Check how many parts already connect to this target
-        c.execute(
-            "SELECT part_number FROM assembly WHERE connected_to = ?", (connected_part,)
-        )
-        incoming_parts = c.fetchall()
-        conn.close()
-
-        # ALL parts (including SNAP) can only have one incoming connection
-        if incoming_parts:
-            existing_source = incoming_parts[0][0]
-            return (
-                False,
-                f"Part {connected_part} already has an incoming connection from {existing_source}. Each part can only have one input.",
-            )
-
-        return True, ""
-
-    except (sqlite3.Error, OSError, IOError, ValueError) as e:
-        logger.error("Error checking target connections for %s: %s", connected_part, e)
-        return False, f"Database error: {e}"
 
 
 def validate_part_in_database(part_number: str) -> Tuple[bool, str, str]:
@@ -244,46 +72,11 @@ def validate_snap_part(part_number: str) -> Tuple[bool, str, str]:
     Returns:
         tuple[bool, str, str]: (is_valid, part_type, polarization)
     """
-    try:
-        import re
+    from casman.assembly.rules import is_snap_part
 
-        # Format: SNAP<chassis 1-4><slot A-K><port 00-11>
-        pattern = r"^SNAP[1-4][A-K](0[0-9]|1[01])$"
-
-        if re.match(pattern, part_number):
-            return True, "SNAP", "N/A"  # SNAP parts don't have traditional polarization
-        else:
-            return False, "", ""
-
-    except Exception as e:
-        logger.error("Error validating SNAP part %s: %s", part_number, e)
-        return False, "", ""
-
-
-def connection_conflict(first_part: str, connected_part: str) -> str:
-    """Why ``first_part -> connected_part`` may not be recorded, or ''.
-
-    Each part has at most one outgoing and one incoming connection. This
-    looks at the connections that are live now (the latest event per pair),
-    so a part that was disconnected is free again.
-    """
-    from . import connections
-
-    for link in connections.get_current_connections(first_part):
-        if link["part_number"] == first_part:
-            if link["connected_to"] == connected_part:
-                return f"{first_part} is already connected to {connected_part}."
-            return (
-                f"{first_part} is already connected to {link['connected_to']}. "
-                "Disconnect it first (casman scan disconnect)."
-            )
-    for link in connections.get_current_connections(connected_part):
-        if link["connected_to"] == connected_part and link["part_number"] != first_part:
-            return (
-                f"{connected_part} already has {link['part_number']} connected to it. "
-                "Disconnect that first (casman scan disconnect)."
-            )
-    return ""
+    if is_snap_part(part_number):
+        return True, "SNAP", "N/A"  # SNAP parts don't have traditional polarization
+    return False, "", ""
 
 
 def _ask(prompt: str):
@@ -522,44 +315,11 @@ def scan_and_assemble_interactive() -> None:
                 f"Valid part: {connected_part} ({connected_type}, {connected_polarization})"
             )
 
-            # Validate connection rules
-            is_valid_rules, rules_error = validate_connection_rules(
-                first_part, first_type, connected_part, connected_type
-            )
-            if not is_valid_rules:
-                print(f"Error: {rules_error}")
-                continue
-
-            # The two ends of a connection must be the same polarization
-            first_pol = pol_number(first_polarization)
-            connected_pol = pol_number(connected_polarization)
-            if first_pol and connected_pol and first_pol != connected_pol:
-                print(
-                    f"Error: Polarization mismatch: {first_part} is P{first_pol} "
-                    f"but {connected_part} is P{connected_pol}."
-                )
-                continue
-
-            # Validate chain directionality (first/final part restrictions)
-            is_valid_outgoing, outgoing_error = validate_chain_directionality(
-                first_type, "outgoing"
-            )
-            if not is_valid_outgoing:
-                print(f"Error: {outgoing_error}")
-                continue
-
-            is_valid_incoming, incoming_error = validate_chain_directionality(
-                connected_type, "incoming"
-            )
-            if not is_valid_incoming:
-                print(f"Error: {incoming_error}")
-                continue
-
-            # A part feeds one part and is fed by one part. Refuse a second
-            # connection on either end, judged on what is connected now.
-            conflict = connection_conflict(first_part, connected_part)
-            if conflict:
-                print(f"Error: {conflict}")
+            # The same rules as the web scanner (casman.assembly.rules): both
+            # parts exist, chain order, polarization, one connection out and in.
+            problem = check_connection(first_part, connected_part)
+            if problem:
+                print(f"Error: {problem}")
                 continue
 
             # Record the connection to the database
@@ -670,32 +430,13 @@ def scan_and_disassemble_interactive() -> None:
                 if db_path is None:
                     raise ValueError("Database path for assembled_casm.db is not set.")
 
-                conn = sqlite3.connect(db_path)
-                c = conn.cursor()
-
-                # Get all connections for this part where latest status is 'connected'
-                # Include part_type and polarization for the first_part
-                c.execute(
-                    """SELECT a.part_number, a.part_type, a.polarization, 
-                              a.connected_to, a.connected_to_type, a.connected_polarization,
-                              a.scan_time
-                       FROM assembly a
-                       INNER JOIN (
-                           SELECT part_number, connected_to, MAX(scan_time) as max_time
-                           FROM assembly
-                           WHERE part_number = ? OR connected_to = ?
-                           GROUP BY part_number, connected_to
-                       ) latest
-                       ON a.part_number = latest.part_number
-                       AND a.connected_to = latest.connected_to
-                       AND a.scan_time = latest.max_time
-                       WHERE a.connection_status = 'connected'
-                       AND (a.part_number = ? OR a.connected_to = ?)
-                       ORDER BY a.scan_time DESC""",
-                    (first_part, first_part, first_part, first_part),
-                )
-                connections = c.fetchall()
-                conn.close()
+                # What this part is connected to now (casman.assembly.rules)
+                connections = [
+                    (c["part_number"], c["part_type"], c["polarization"],
+                     c["connected_to"], c["connected_to_type"], c["connected_polarization"],
+                     c["scan_time"])
+                    for c in live_connections((first_part,), db_path=db_path)
+                ]
 
                 if not connections:
                     print(f"Error: Part '{first_part}' is not connected to anything.")

@@ -20,6 +20,19 @@ from casman.visualization.core import (
     get_chain_summary,
     get_duplicate_connections,
 )
+
+
+def _event_log(db_dir, rows):
+    """A real assembly database in ``db_dir``; rows are (part, target, scan_time, connected_scan_time, status)."""
+    from casman.database.initialization import init_assembled_db
+
+    init_assembled_db(str(db_dir))
+    with sqlite3.connect(f"{db_dir}/assembled_casm.db") as conn:
+        conn.executemany(
+            "INSERT INTO assembly (part_number, connected_to, scan_time, connected_scan_time, connection_status) "
+            "VALUES (?, ?, ?, ?, ?)",
+            rows,
+        )
 from casman.visualization.core import main as core_main
 
 
@@ -173,34 +186,18 @@ class TestFormatAsciiChains:
 class TestGetDuplicateConnections:
     """Test duplicate connection detection."""
 
-    @patch("casman.database.connection.get_database_path")
-    @patch("sqlite3.connect")
-    def test_get_duplicate_connections_with_duplicates(
-        self, mock_connect, mock_get_path
-    ):
-        """Test detecting duplicate connections."""
-        mock_get_path.return_value = "test.db"
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        mock_cursor.fetchall.return_value = [
-            ("ANT00001P1", "LNA00001P1", "2024-01-01 10:00:00", "2024-01-01 10:05:00"),
-            ("ANT00001P1", "LNA00002P1", "2024-01-01 11:00:00", "2024-01-01 11:05:00"),
-        ]
-        mock_conn.cursor.return_value = mock_cursor
-        mock_conn.__enter__ = lambda self: self
-        mock_conn.__exit__ = lambda self, *args: None
-        mock_connect.return_value = mock_conn
+    def test_get_duplicate_connections_with_duplicates(self, tmp_path):
+        """A part with two live connections is reported with both."""
+        _event_log(tmp_path, [
+            ("ANT00001P1", "LNA00001P1", "2024-01-01 10:00:00", "2024-01-01 10:00:00", "connected"),
+            ("ANT00001P1", "LNA00002P1", "2024-01-02 10:00:00", "2024-01-02 10:00:00", "connected"),
+            ("ANT00002P1", "LNA00003P1", "2024-01-01 10:00:00", "2024-01-01 10:00:00", "connected"),
+        ])
 
-        duplicates = get_duplicate_connections()
+        duplicates = get_duplicate_connections(str(tmp_path))
 
-        assert "ANT00001P1" in duplicates
-        assert len(duplicates["ANT00001P1"]) == 2
-        assert duplicates["ANT00001P1"][0] == (
-            "LNA00001P1",
-            "2024-01-01 10:00:00",
-            "2024-01-01 10:05:00",
-        )
-        mock_get_path.assert_called_once_with("assembled_casm.db", None)
+        assert list(duplicates) == ["ANT00001P1"]
+        assert [entry[0] for entry in duplicates["ANT00001P1"]] == ["LNA00001P1", "LNA00002P1"]
 
     @patch("casman.database.connection.get_database_path")
     @patch("sqlite3.connect")
@@ -221,25 +218,17 @@ class TestGetDuplicateConnections:
 
         assert duplicates == {}
 
-    @patch("casman.database.connection.get_database_path")
-    @patch("sqlite3.connect")
-    def test_get_duplicate_connections_with_custom_db_dir(
-        self, mock_connect, mock_get_path
-    ):
-        """Test detecting duplicates with custom database directory."""
-        mock_get_path.return_value = "/custom/path/assembled_casm.db"
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        mock_cursor.fetchall.return_value = []
-        mock_conn.cursor.return_value = mock_cursor
-        mock_conn.__enter__ = lambda self: self
-        mock_conn.__exit__ = lambda self, *args: None
-        mock_connect.return_value = mock_conn
+    def test_get_duplicate_connections_with_custom_db_dir(self, tmp_path):
+        """The named folder is the one read; a disconnected link does not count."""
+        custom = tmp_path / "custom"
+        custom.mkdir()
+        _event_log(custom, [
+            ("ANT00001P1", "LNA00001P1", "2024-01-01 10:00:00", "2024-01-01 10:00:00", "connected"),
+            ("ANT00001P1", "LNA00002P1", "2024-01-02 10:00:00", "2024-01-02 10:00:00", "connected"),
+            ("ANT00001P1", "LNA00002P1", "2024-01-03 10:00:00", "2024-01-03 10:00:00", "disconnected"),
+        ])
 
-        duplicates = get_duplicate_connections(db_dir="/custom/path")
-
-        assert duplicates == {}
-        mock_get_path.assert_called_once_with("assembled_casm.db", "/custom/path")
+        assert get_duplicate_connections(str(custom)) == {}
 
     @patch("casman.database.connection.get_database_path")
     @patch("sqlite3.connect")
@@ -254,30 +243,16 @@ class TestGetDuplicateConnections:
 
         assert duplicates == {}
 
-    @patch("casman.database.connection.get_database_path")
-    @patch("sqlite3.connect")
-    def test_get_duplicate_connections_with_none_values(
-        self, mock_connect, mock_get_path
-    ):
-        """Test handling None values in database records."""
-        mock_get_path.return_value = "test.db"
-        mock_conn = MagicMock()
-        mock_cursor = MagicMock()
-        mock_cursor.fetchall.return_value = [
-            ("ANT00001P1", None, None, None),
-            ("ANT00001P1", "LNA00001P1", None, "2024-01-01 10:05:00"),
-        ]
-        mock_conn.cursor.return_value = mock_cursor
-        mock_conn.__enter__ = lambda self: self
-        mock_conn.__exit__ = lambda self, *args: None
-        mock_connect.return_value = mock_conn
+    def test_get_duplicate_connections_with_none_values(self, tmp_path):
+        """Missing times are reported as the text 'None'."""
+        _event_log(tmp_path, [
+            ("ANT00001P1", "LNA00001P1", "2024-01-01 10:00:00", None, "connected"),
+            ("ANT00001P1", "LNA00002P1", "2024-01-02 10:00:00", None, "connected"),
+        ])
 
-        duplicates = get_duplicate_connections()
+        duplicates = get_duplicate_connections(str(tmp_path))
 
-        assert "ANT00001P1" in duplicates
-        assert len(duplicates["ANT00001P1"]) == 2
-        # None values should be converted to "None" strings
-        assert duplicates["ANT00001P1"][0][0] == "None"
+        assert duplicates["ANT00001P1"][0] == ("LNA00001P1", "2024-01-01 10:00:00", "None")
 
 
 class TestGetChainSummary:

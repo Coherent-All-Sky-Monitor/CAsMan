@@ -51,6 +51,8 @@ def get_snap_port_for_chain(
     
     sync_databases(quiet=True)
     
+    from casman.assembly.rules import live_connections
+
     if db_dir is not None:
         import os
 
@@ -58,82 +60,35 @@ def get_snap_port_for_chain(
     else:
         db_path = get_database_path("assembled_casm.db", None)
 
-    with sqlite3.connect(db_path) as conn:
-        conn.row_factory = sqlite3.Row
-        cursor = conn.cursor()
+    # What each part is connected to now (one read of the log)
+    next_part_of = {
+        link["part_number"]: (link["connected_to"], link["connected_to_type"])
+        for link in reversed(live_connections(db_path=db_path))
+    }
 
-        current_part = part_number.upper()
-        chain = [current_part]
-        max_depth = 10  # Prevent infinite loops
+    current_part = part_number.upper()
+    chain = [current_part]
+    for _ in range(10):  # a chain has six parts; the limit guards against loops
+        if current_part not in next_part_of:
+            break
+        next_part, next_type = next_part_of[current_part]
+        chain.append(next_part)
 
-        for _ in range(max_depth):
-            # Find next connection where current part is the source
-            # Use same logic as chains view - only get latest status for each pair
-            cursor.execute(
-                """
-                WITH latest_connection AS (
-                    SELECT 
-                        CASE 
-                            WHEN part_number < connected_to THEN part_number
-                            ELSE connected_to
-                        END as part_a,
-                        CASE 
-                            WHEN part_number < connected_to THEN connected_to
-                            ELSE part_number
-                        END as part_b,
-                        MAX(scan_time) as latest_time
-                    FROM assembly
-                    WHERE (part_number = ? OR connected_to = ?)
-                        AND part_number IS NOT NULL 
-                        AND connected_to IS NOT NULL
-                    GROUP BY part_a, part_b
-                )
-                SELECT a.connected_to, a.connected_to_type, a.connection_status
-                FROM assembly a
-                INNER JOIN latest_connection lc
-                ON (
-                    (a.part_number = lc.part_a AND a.connected_to = lc.part_b) OR
-                    (a.part_number = lc.part_b AND a.connected_to = lc.part_a)
-                )
-                AND a.scan_time = lc.latest_time
-                WHERE a.part_number = ? AND a.connection_status = 'connected'
-                LIMIT 1
-            """,
-                (current_part, current_part, current_part),
-            )
+        # Reached a SNAP input: SNAP<chassis><slot><port>, e.g. SNAP1A05
+        if next_type == "SNAP" or next_part.startswith("SNAP"):
+            try:
+                snap_str = next_part[4:]
+                return {
+                    "snap_part": next_part,
+                    "chassis": int(snap_str[0]),
+                    "slot": snap_str[1],
+                    "port": int(snap_str[2:]),
+                    "chain": chain,
+                }
+            except (IndexError, ValueError):
+                break  # malformed SNAP part number
 
-            row = cursor.fetchone()
-            if not row:
-                # No outgoing connection found
-                break
-
-            next_part = row["connected_to"]
-            next_type = row["connected_to_type"]
-            chain.append(next_part)
-
-            # Check if we've reached a SNAP board
-            if next_type == "SNAP" or next_part.startswith("SNAP"):
-                # Parse SNAP format: SNAP[chassis][slot][port]
-                # e.g. SNAP1A05 -> chassis=1, slot=A, port=5
-                try:
-                    snap_str = next_part[4:]  # Remove 'SNAP' prefix
-                    chassis = int(snap_str[0])
-                    slot = snap_str[1]
-                    port = int(snap_str[2:])
-
-                    return {
-                        "snap_part": next_part,
-                        "chassis": chassis,
-                        "slot": slot,
-                        "port": port,
-                        "chain": chain,
-                    }
-                except (IndexError, ValueError):
-                    # Malformed SNAP part number
-                    break
-
-            # Continue traversal
-            current_part = next_part
+        current_part = next_part
 
     return None
 

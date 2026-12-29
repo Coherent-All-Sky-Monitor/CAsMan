@@ -176,21 +176,18 @@ def live_links(db_dir: Optional[str] = None, as_of=None) -> Tuple[Dict[str, str]
     says so. With ``as_of``, events after that time are ignored. Also returns
     the time of the latest event considered.
     """
+    from casman.assembly.rules import live_connections
+
     cutoff = normalize_as_of(as_of)
-    query = (
-        "SELECT part_number, connected_to, connection_status, scan_time FROM assembly "
-        "WHERE part_number IS NOT NULL AND connected_to IS NOT NULL "
+    db_path = _db_path("assembled_casm.db", db_dir)
+    links = live_connections(db_path=db_path, as_of=cutoff)
+    newest = _rows(
+        db_path,
+        "SELECT MAX(scan_time) FROM assembly" + (" WHERE scan_time <= ?" if cutoff else ""),
+        (cutoff,) if cutoff else (),
     )
-    params: tuple = ()
-    if cutoff:
-        query += "AND scan_time <= ? "
-        params = (cutoff,)
-    latest: Dict[tuple, tuple] = {}
-    last_time = None
-    for source, target, status, when in _rows(_db_path("assembled_casm.db", db_dir), query + "ORDER BY scan_time, id", params):
-        latest[(source, target) if source < target else (target, source)] = (source, target, status)
-        last_time = when
-    return {s: t for s, t, status in latest.values() if status == "connected"}, last_time
+    last_time = newest[0][0] if newest else None
+    return {c["part_number"]: c["connected_to"] for c in reversed(links)}, last_time
 
 
 def resolve_reference(reference, coordinates: Dict[str, tuple]) -> Optional[Tuple[str, Tuple[float, float, float]]]:

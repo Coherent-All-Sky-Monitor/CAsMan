@@ -185,42 +185,10 @@ def cmd_scan() -> None:
 
             print(f"\nSearching for: {part_type} {part_number}")
 
-            # Get all connections using the same logic as web app
-            cursor = assembled_conn.execute(
-                """
-                WITH normalized_pairs AS (
-                    SELECT 
-                        CASE WHEN part_number < connected_to 
-                            THEN part_number ELSE connected_to END as part1,
-                        CASE WHEN part_number < connected_to 
-                            THEN connected_to ELSE part_number END as part2,
-                        part_number,
-                        connected_to,
-                        connected_to_type,
-                        connection_status,
-                        scan_time,
-                        id
-                    FROM assembly
-                    WHERE part_number = ? OR connected_to = ?
-                ),
-                latest_per_pair AS (
-                    SELECT part1, part2, MAX(scan_time) as max_time
-                    FROM normalized_pairs
-                    GROUP BY part1, part2
-                )
-                SELECT np.id, np.part_number, np.connected_to, np.connected_to_type, np.scan_time
-                FROM normalized_pairs np
-                INNER JOIN latest_per_pair lpp
-                    ON np.part1 = lpp.part1 
-                    AND np.part2 = lpp.part2 
-                    AND np.scan_time = lpp.max_time
-                WHERE np.connection_status = 'connected'
-                ORDER BY np.scan_time DESC
-                """,
-                (part_number, part_number),
-            )
+            # What this part is connected to now (casman.assembly.rules)
+            from casman.assembly.rules import live_connections
 
-            connections = cursor.fetchall()
+            connections = live_connections((part_number,), db_path=assembled_db)
 
             if not connections:
                 print(f"\nNo active connections found for {part_number}")
