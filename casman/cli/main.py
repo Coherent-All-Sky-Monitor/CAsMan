@@ -6,6 +6,7 @@ sub-command handlers.
 """
 
 import argparse
+import os
 import sys
 
 import argcomplete
@@ -24,7 +25,7 @@ from .visualization_commands import cmd_visualize
 from .web_commands import cmd_web
 
 
-def main() -> None:
+def _run() -> None:
     """
     Main command-line interface.
 
@@ -161,3 +162,17 @@ def main() -> None:
         show_completion_help()
     else:
         show_unknown_command_error(command, parser)
+
+
+def main() -> None:
+    """Entry point of the ``casman`` command.
+
+    Output piped into a command that stops reading early (``casman database
+    print | head``) ends quietly instead of with a traceback.
+    """
+    try:
+        _run()
+        sys.stdout.flush()
+    except BrokenPipeError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        sys.exit(0)
