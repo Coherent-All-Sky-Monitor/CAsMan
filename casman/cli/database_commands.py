@@ -756,6 +756,10 @@ def cmd_database_pull(parser: argparse.ArgumentParser, remaining_args: list) -> 
         if success:
             print("\n[OK] Databases downloaded successfully")
             print(f"  Location: {sync_manager.local_db_dir}")
+        elif sync_manager.last_refusal:
+            print("\n[STOPPED] Local databases were NOT replaced")
+            print(f"  {sync_manager.last_refusal}")
+            sys.exit(1)
         else:
             print("\n[ERROR] Failed to download databases")
             print("  Check logs for details")

@@ -97,6 +97,9 @@ class GitHubSyncManager:
 
         self.local_db_dir.mkdir(parents=True, exist_ok=True)
 
+        # Why the last download_databases() refused to replace local data ("" if it did not)
+        self.last_refusal = ""
+
         # Track last sync check
         self.last_check_file = self.local_db_dir / ".last_sync_check"
         self.metadata_file = self.local_db_dir / ".sync_metadata.json"
@@ -244,19 +247,75 @@ class GitHubSyncManager:
             return "No local databases found"
         return ", ".join(local_dbs)
 
+    # Tables that hold records made on this machine (scans, notes, positions,
+    # parts), with the columns that identify a record. A snapshot must never
+    # silently replace a database holding records of these kinds that the
+    # snapshot does not have.
+    _RECORD_TABLES = {
+        "assembled_casm.db": {
+            "assembly": "part_number, connected_to, scan_time, connection_status",
+        },
+        "parts.db": {
+            "parts": "part_number",
+            "part_notes": "part_number, note, timestamp",
+            "antenna_positions": "antenna_number, grid_code",
+        },
+    }
+
+    def _local_only_records(self, local_path: Path, snapshot_path: Path) -> Dict[str, int]:
+        """Count records the local database has that a snapshot file lacks.
+
+        Returns ``{table: count}`` for the tables in ``_RECORD_TABLES`` where
+        the count is above zero. An unreadable local file counts as nothing
+        to lose; a table missing from the snapshot counts all its local rows.
+        """
+        import sqlite3
+
+        def rows(path: Path, table: str, columns: str) -> Optional[set]:
+            try:
+                conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+                try:
+                    return set(conn.execute(f"SELECT {columns} FROM {table}"))
+                finally:
+                    conn.close()
+            except sqlite3.Error:
+                return None
+
+        missing: Dict[str, int] = {}
+        for table, columns in self._RECORD_TABLES.get(local_path.name, {}).items():
+            local_rows = rows(local_path, table, columns)
+            if not local_rows:
+                continue
+            extra = len(local_rows - (rows(snapshot_path, table, columns) or set()))
+            if extra:
+                missing[table] = extra
+        return missing
+
     def download_databases(
         self, snapshot: Optional[DatabaseSnapshot] = None, force: bool = False
     ) -> bool:
         """
         Download databases from GitHub Releases.
 
+        Every file is downloaded and checked first; the local databases are
+        replaced only if all of them are good, so a failed download never
+        leaves one new file beside one old file.
+
+        A local database that holds records the snapshot does not have
+        (scans, notes, positions or parts made here since the snapshot) is
+        never replaced unless ``force`` is given. ``self.last_refusal`` then
+        says what would have been lost. Push first, then pull.
+
         Args:
             snapshot: Specific snapshot to download (defaults to latest)
-            force: Force download even if local copy exists and is up-to-date
+            force: Download even if the local copy is up-to-date, and replace
+                local databases even if they hold records the snapshot lacks
 
         Returns:
-            True if download successful, False otherwise
+            True if the local databases now match the snapshot, False otherwise
         """
+        self.last_refusal = ""
+        staged: Dict[Path, Path] = {}  # final location -> downloaded temp file
         try:
             # Get snapshot to download
             if snapshot is None:
@@ -278,65 +337,72 @@ class GitHubSyncManager:
             response.raise_for_status()
             release_data = response.json()
 
-            # Download each database asset
-            success = True
+            # 1. Download every database to a temporary file and check it
             for asset in release_data.get("assets", []):
                 asset_name = asset["name"]
                 if not asset_name.endswith(".db"):
                     continue
 
-                download_url = asset["browser_download_url"]
-                local_path = self.local_db_dir / asset_name
-
                 logger.info(f"Downloading {asset_name}...")
-                try:
-                    # Download to temporary file first
-                    with tempfile.NamedTemporaryFile(delete=False) as tmp_file:
-                        tmp_path = Path(tmp_file.name)
-                        response = requests.get(
-                            download_url, headers=self._get_headers(), timeout=30
-                        )
-                        response.raise_for_status()
-                        tmp_file.write(response.content)
+                with tempfile.NamedTemporaryFile(delete=False) as tmp_file:
+                    tmp_path = Path(tmp_file.name)
+                    staged[self.local_db_dir / asset_name] = tmp_path
+                    response = requests.get(
+                        asset["browser_download_url"], headers=self._get_headers(), timeout=30
+                    )
+                    response.raise_for_status()
+                    tmp_file.write(response.content)
 
-                    # Verify it's a valid SQLite database
-                    if not self._verify_sqlite_db(tmp_path):
-                        logger.error(f"Downloaded file is not a valid SQLite database: {asset_name}")
-                        tmp_path.unlink()
-                        success = False
-                        continue
+                if not self._verify_sqlite_db(tmp_path):
+                    logger.error(f"Downloaded file is not a valid SQLite database: {asset_name}")
+                    return False
 
-                    # Backup existing local database before overwrite
-                    try:
-                        if local_path.exists():
-                            ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-                            backup_path = local_path.with_name(f"{local_path.name}.{ts}.bak")
-                            shutil.copy2(str(local_path), str(backup_path))
-                            logger.info(f"Backup created: {backup_path}")
-                    except Exception as be:
-                        logger.warning(f"Failed to create backup for {local_path.name}: {be}")
+            if not staged:
+                logger.error(f"Snapshot {snapshot.release_name} contains no databases")
+                return False
 
-                    # Move to final location
-                    shutil.move(str(tmp_path), str(local_path))
-                    logger.info(f"Successfully downloaded {asset_name}")
+            # 2. Never replace local records the snapshot does not have
+            if not force:
+                problems = []
+                for local_path, tmp_path in staged.items():
+                    if local_path.exists():
+                        for table, count in self._local_only_records(local_path, tmp_path).items():
+                            problems.append(f"{count} in {local_path.name} ({table})")
+                if problems:
+                    self.last_refusal = (
+                        "The local databases hold records that snapshot "
+                        f"{snapshot.release_name} does not have: {'; '.join(problems)}. "
+                        "Nothing was replaced. Push the local databases first "
+                        "(casman database push), or use --force to discard them."
+                    )
+                    logger.warning(self.last_refusal)
+                    return False
 
-                except Exception as e:
-                    logger.error(f"Failed to download {asset_name}: {e}")
-                    if tmp_path.exists():
-                        tmp_path.unlink()
-                    success = False
+            # 3. Back up and replace
+            ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+            for local_path, tmp_path in staged.items():
+                if local_path.exists():
+                    backup_path = local_path.with_name(f"{local_path.name}.{ts}.bak")
+                    shutil.copy2(str(local_path), str(backup_path))
+                    logger.info(f"Backup created: {backup_path}")
+            for local_path in list(staged):
+                shutil.move(str(staged.pop(local_path)), str(local_path))
+                logger.info(f"Successfully downloaded {local_path.name}")
 
-            if success:
-                # Update metadata
-                self._save_sync_metadata(snapshot)
-                self._update_last_check()
-                logger.info("Database sync completed successfully")
-
-            return success
+            self._save_sync_metadata(snapshot)
+            self._update_last_check()
+            logger.info("Database sync completed successfully")
+            return True
 
         except Exception as e:
             logger.error(f"Failed to download databases: {e}")
             return False
+        finally:
+            for tmp_path in staged.values():  # anything not moved into place
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
 
     def _verify_sqlite_db(self, file_path: Path) -> bool:
         """Verify that a file is a valid SQLite database."""
@@ -477,6 +543,24 @@ class GitHubSyncManager:
                 logger.info(f"Successfully uploaded {db_path.name}")
 
             logger.info(f"Release {tag_name} created successfully")
+
+            # The local databases are this snapshot now. Record that, so the
+            # next sync does not see GitHub as newer and download the snapshot
+            # back over scans made since the push.
+            uploaded = [p for p in db_paths if p.exists()]
+            if uploaded and all(p.resolve().parent == self.local_db_dir.resolve() for p in uploaded):
+                self._save_sync_metadata(
+                    DatabaseSnapshot(
+                        release_name=tag_name,
+                        timestamp=timestamp.replace(microsecond=0),
+                        checksum=combined_checksum,
+                        size_bytes=sum(p.stat().st_size for p in uploaded),
+                        download_url=release_data.get("html_url", ""),
+                        assets=[p.name for p in uploaded],
+                    )
+                )
+                self._update_last_check()
+
             return tag_name
 
         except requests.RequestException as e:
@@ -486,12 +570,26 @@ class GitHubSyncManager:
             logger.error(f"Unexpected error creating release: {e}")
             return None
 
+    #: A snapshot whose GitHub release title or description contains this
+    #: text is never deleted by cleanup_old_releases().
+    KEEP_MARKER = "[keep]"
+
+    @classmethod
+    def is_kept(cls, release: dict) -> bool:
+        """True if a GitHub release is marked to be kept for good."""
+        text = f"{release.get('name') or ''} {release.get('body') or ''}"
+        return cls.KEEP_MARKER in text.lower()
+
     def cleanup_old_releases(self, keep_count: int = 10) -> int:
         """
         Delete old database snapshot releases, keeping only the most recent ones.
 
+        A snapshot marked ``[keep]`` (put that text in the release's title or
+        description on GitHub) is never deleted, however old, and does not
+        count toward ``keep_count``.
+
         Args:
-            keep_count: Number of recent snapshots to keep
+            keep_count: Number of recent unmarked snapshots to keep
 
         Returns:
             Number of releases deleted
@@ -515,6 +613,9 @@ class GitHubSyncManager:
             for release in releases:
                 tag_name = release.get("tag_name", "")
                 if tag_name.startswith("database-snapshot-"):
+                    if self.is_kept(release):
+                        logger.info(f"Keeping marked release: {tag_name}")
+                        continue
                     try:
                         timestamp_str = tag_name.replace("database-snapshot-", "")
                         timestamp = datetime.strptime(timestamp_str, "%Y%m%d-%H%M%S")
