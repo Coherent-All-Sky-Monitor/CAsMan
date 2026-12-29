@@ -15,6 +15,7 @@ from flask import Blueprint, jsonify, render_template, request
 
 from casman.assembly.connections import (
     get_current_connections,
+    link_matching_long_coax,
     record_assembly_connection,
     record_assembly_disconnection,
     record_assembly_events,
@@ -597,12 +598,13 @@ def record_connection():
                 data["part_number"],
                 data["connected_to"],
             )
-            return jsonify(
-                {
-                    "success": True,
-                    "message": f"Successfully connected {data['part_number']} → {data['connected_to']}",
-                }
-            )
+            message = f"Successfully connected {data['part_number']} → {data['connected_to']}"
+            # A short coax always runs to the long coax of the same number,
+            # so that link is recorded with it instead of being scanned.
+            long_coax = link_matching_long_coax(data["connected_to"])
+            if long_coax:
+                message += f". Also recorded {data['connected_to']} → {long_coax} (same cable number)"
+            return jsonify({"success": True, "message": message, "also_connected": long_coax})
         else:
             logger.error(
                 "Failed to record connection: %s → %s",

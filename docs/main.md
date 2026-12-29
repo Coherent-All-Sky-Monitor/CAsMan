@@ -462,6 +462,8 @@ python version_manager.py --set 1.2.3
 python version_manager.py --increment minor --commit --tag
 ```
 
+Setting a version also rebuilds the reference pages in `docs/auto-generated/` from the code, so they always describe the release.
+
 **Files Updated:**
 - `pyproject.toml` - Project version
 - `casman/__init__.py` - Package version
@@ -628,7 +630,7 @@ CAsMan includes automated tools for maintaining code quality:
 ```bash
 
 # Quick coverage check with threshold validation
-./coverage_check.sh
+make coverage
 
 # Git pre-commit hook (optional) - updates docs before commits
 bash .git/hooks/pre-commit
@@ -693,6 +695,6 @@ pytest tests/test_parts.py -v
 pytest tests/test_cli.py -v
 
 # Quick coverage check script
-./coverage_check.sh
+make coverage
 
 ```

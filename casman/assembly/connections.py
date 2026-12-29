@@ -322,3 +322,61 @@ def get_current_connections(
     except sqlite3.Error as e:
         logger.error("Database error getting connections: %s", e)
         return []
+
+
+def link_matching_long_coax(short_coax: str, db_dir: Optional[str] = None) -> Optional[str]:
+    """Record short coax -> long coax for a cable pair, if it is not there yet.
+
+    The short and the long coax of a chain carry the same number and
+    polarization (CXS00153P1 always goes to CXL00153P1), so that connection
+    does not need scanning: it is recorded whenever something is connected
+    to the short coax.
+
+    Nothing is recorded unless ``short_coax`` is a short coax whose matching
+    long coax exists, and neither cable already has a connection on that
+    side. Returns the long coax part number when a link was recorded,
+    otherwise None.
+    """
+    from datetime import datetime
+
+    from casman.parts.types import load_part_types
+
+    ordered = [pair for _, pair in sorted(load_part_types().items())]   # (name, abbreviation)
+    for (name, abbrev), (next_name, next_abbrev) in zip(ordered, ordered[1:]):
+        if "COAX" in name.upper() and "COAX" in next_name.upper() and short_coax.startswith(abbrev):
+            break
+    else:
+        return None
+    long_coax = next_abbrev + short_coax[len(abbrev):]
+
+    try:
+        with sqlite3.connect(get_database_path("parts.db", db_dir)) as conn:
+            rows = conn.execute(
+                "SELECT part_number, polarization FROM parts WHERE part_number IN (?, ?)",
+                (short_coax, long_coax),
+            ).fetchall()
+    except sqlite3.Error:
+        return None
+    polarization = dict(rows)
+    if short_coax not in polarization or long_coax not in polarization:
+        return None
+
+    if any(c["part_number"] == short_coax for c in get_current_connections(short_coax, db_dir)):
+        return None  # the short coax already goes somewhere
+    if any(c["connected_to"] == long_coax for c in get_current_connections(long_coax, db_dir)):
+        return None  # the long coax is already fed by something
+
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    recorded = record_assembly_connection(
+        part_number=short_coax,
+        part_type=name,
+        polarization=str(polarization[short_coax]),
+        scan_time=now,
+        connected_to=long_coax,
+        connected_to_type=next_name,
+        connected_polarization=str(polarization[long_coax]),
+        connected_scan_time=now,
+        db_dir=db_dir,
+    )
+    return long_coax if recorded else None
+

@@ -329,7 +329,6 @@ Automated version number management across all project files with git integratio
 
 **Version Locations:**
 - `pyproject.toml` - Package metadata
-- `setup.py` - Installation configuration
 - `casman/__init__.py` - Python module version
 - Web interface footer - Displayed on all web pages
 
@@ -509,7 +508,7 @@ CAsMan includes automated tools for maintaining code quality:
 ```bash
 
 # Quick coverage check with threshold validation
-./coverage_check.sh
+make coverage
 
 # Git pre-commit hook (optional) - updates docs before commits
 bash .git/hooks/pre-commit
@@ -617,7 +616,7 @@ pytest tests/test_parts.py -v
 pytest tests/test_cli.py -v
 
 # Quick coverage check script
-./coverage_check.sh
+make coverage
 
 ```
 

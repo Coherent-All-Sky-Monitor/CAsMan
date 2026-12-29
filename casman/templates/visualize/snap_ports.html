@@ -19,7 +19,8 @@
     }
 
     /* Same colours and building blocks as the Core Grid page. --pol1 / --pol2
-       tint a port by the polarization of the chain plugged into it. */
+       tint a port by the polarization of the chain plugged into it, with the
+       same meaning as on Core Grid: green is P1, violet is P2. */
     body {
       --bg: #f0f0f5;
       --surface: #ffffff;
@@ -29,8 +30,8 @@
       --head: #e4e4ea;
       --frag: #b86e00;
       --selected: #FF4500;
-      --pol1: #dbe9ff;
-      --pol2: #dcf2dd;
+      --pol1: #dcf2dd;
+      --pol2: #ebe1fb;
 
       font-family: 'National Park', sans-serif;
       margin: 0;
@@ -46,8 +47,8 @@
       --line: #4a4a52;
       --head: #26262b;
       --frag: #d28e05;
-      --pol1: #12263f;
-      --pol2: #12301a;
+      --pol1: #12301a;
+      --pol2: #2b1d47;
     }
     * { box-sizing: border-box; }
 
@@ -427,8 +428,9 @@
 
       {% if selected.jumper %}
       <table class="facts">
-        <tr><th>Jumper cable</th><td>{{ selected.jumper.backboard_end }} &rarr; {{ selected.jumper.snap_end }} &middot; {{ selected.jumper.length_in }} in</td></tr>
+        <tr><th>{% if selected.off_rule %}Standard jumper{% else %}Jumper cable{% endif %}</th><td>{{ selected.jumper.backboard_end }} &rarr; {{ selected.jumper.snap_end }} &middot; {{ selected.jumper.length_in }} in</td></tr>
         <tr><th>Wired for</th><td>{{ selected.jumper.grid_code }} P{{ selected.jumper.pol }}</td></tr>
+        {% if selected.off_rule %}<tr><th>Cabling</th><td>Off standard: the chain plugged in is from {{ selected.grid_code }} {{ selected.pol }}, not the position this input is wired for.</td></tr>{% endif %}
       </table>
       {% endif %}
       {% if selected.board %}

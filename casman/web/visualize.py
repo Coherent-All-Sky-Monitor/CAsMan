@@ -218,6 +218,41 @@ def _timestamp_lines(
     ]
 
 
+def jumper_for_chain(snap_part: str, grid_code: Optional[str], pol_name: Optional[str]) -> Optional[dict]:
+    """The jumper to show for a chain that ends at a SNAP input.
+
+    Each SNAP input is wired for one grid position and polarization, and its
+    jumper is named after that position. When the chain plugged in comes
+    from that position (or its position is not known) this is that jumper,
+    with ``standard`` True.
+
+    When the chain comes from a different position, the named jumper is not
+    the cable in use, so no jumper name is claimed: ``backboard_end`` reads
+    "non-standard", ``snap_end`` is the input's own label, ``standard`` is
+    False and ``wired_for`` says which position the input belongs to.
+    """
+    jumper = jumper_for_snap_port(snap_part)
+    try:
+        slot, port = snap_part[5], int(snap_part[6:])
+    except (IndexError, ValueError):
+        return None
+    matches = jumper is not None and (
+        not grid_code or (jumper["grid_code"] == grid_code and f"P{jumper['pol']}" == pol_name)
+    )
+    if matches:
+        return dict(jumper, standard=True)
+    if not grid_code:
+        return None  # an input with no jumper defined and nothing to compare against
+    return {
+        "backboard_end": "non-standard",
+        "snap_end": f"{slot}{port + 1}",
+        "length_in": 24 if slot in "DEFGH" else 18,
+        "standard": False,
+        "wired_for": f"{jumper['grid_code']} P{jumper['pol']}" if jumper else None,
+        "snap_part": snap_part,
+    }
+
+
 def format_display_data(
     part: str,
     connections: Dict[str, Tuple[Optional[str], Optional[str], Optional[str]]],
@@ -581,7 +616,10 @@ def build_chain_blocks(
                         "selected": part == selected,
                         # The jumper cable is fixed by the SNAP input, so it is
                         # shown as a tag on the arrow rather than as a part.
-                        "jumper": jumper_for_snap_port(part) if part.startswith("SNAP") else None,
+                        "jumper": (
+                            jumper_for_chain(part, group["grid_code"], pol_name)
+                            if part.startswith("SNAP") else None
+                        ),
                     }
                     previous = cell_id
 
@@ -698,14 +736,14 @@ def build_position_detail(
         if dest:
             linked_at[dest] = scan_time
 
-    def board_for(part: str) -> Optional[dict]:
+    def board_for(part: str, pol_name: Optional[str] = None) -> Optional[dict]:
         if not part.startswith("SNAP"):
             return None
         try:
             chassis, slot, port = int(part[4]), part[5], int(part[6:])
         except (IndexError, ValueError):
             return None
-        jumper = jumper_for_snap_port(part)
+        jumper = jumper_for_chain(part, group["grid_code"] if group else None, pol_name)
         info = (snap_board_info or {}).get((chassis, slot))
         if not info:
             return {"chassis": chassis, "slot": slot, "port": port, "jumper": jumper}
@@ -732,7 +770,7 @@ def build_position_detail(
                         "part": part,
                         "fragment": is_fragment,
                         "time": linked_at.get(part),
-                        "board": board_for(part),
+                        "board": board_for(part, pol),
                         "length_m": coax_length_m(part),  # None unless a coax cable
                         "diagnostics": part_diagnostics_summary(part),  # tested LNA / backboard
                     }
@@ -1140,6 +1178,13 @@ def snap_ports():
             tooltip.append("nothing connected")
         if jumper:
             tooltip.append(f"jumper {jumper['backboard_end']} / {jumper['snap_end']}")
+        # Is the chain plugged in the one this input is wired for?
+        info["off_rule"] = bool(
+            info["grid_code"] and info["pol"]
+            and not (jumper and jumper["grid_code"] == info["grid_code"] and f"P{jumper['pol']}" == info["pol"])
+        )
+        if info["off_rule"]:
+            tooltip.append("off standard cabling")
         info["tooltip"] = " | ".join(tooltip)
         return info
 

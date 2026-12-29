@@ -584,6 +584,12 @@ def scan_and_assemble_interactive() -> None:
 
                 if success:
                     print(f"Connection recorded: {first_part} --> {connected_part}")
+                    # A short coax always runs to the long coax of the same number
+                    from .connections import link_matching_long_coax
+
+                    long_coax = link_matching_long_coax(connected_part)
+                    if long_coax:
+                        print(f"Also recorded: {connected_part} --> {long_coax} (same cable number)")
                 else:
                     print("Failed to record connection to database")
                 print()

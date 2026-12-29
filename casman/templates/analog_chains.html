@@ -101,6 +101,11 @@
       cursor: pointer;
     }
     body.dark-mode .box { background-color: #222; }
+    /* Each line inside a box is its own element and the box stacks them, so
+       the <br> tags between them add nothing. Safari gives each <br> a line
+       of its own (doubling the spacing) where Firefox gives it none; hiding
+       them makes every browser lay the box out the same way. */
+    .box > br, .pol-cell > br { display: none; }
     .box.selected { color: #FF4500; border-color: #FF4500; }
     .box:hover {
       transform: translateY(-2px);
@@ -820,7 +825,9 @@
 
           // Jumper cable names: one beside the backboard, one beside the SNAP box
           if (target.dataset.jumperNear) {
-            const title = `Jumper cable ${target.dataset.jumperNear} / ${target.dataset.jumperFar}, ${target.dataset.jumperLength} in`;
+            const title = target.dataset.jumperNear === 'non-standard'
+              ? `Off standard cabling: this chain is plugged into SNAP input ${target.dataset.jumperFar}, which is wired for another position`
+              : `Jumper cable ${target.dataset.jumperNear} / ${target.dataset.jumperFar}, ${target.dataset.jumperLength} in`;
             const makeTag = text => {
               const tag = document.createElement('span');
               tag.className = 'jumper-tag';
