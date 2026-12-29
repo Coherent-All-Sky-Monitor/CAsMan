@@ -224,4 +224,8 @@ test_db.db
 
 # Barcode files (generated, not tracked)
 barcodes/*/
+barcodes/*.tex
 !barcodes/.gitkeep
+
+# macOS folder-view files
+.DS_Store

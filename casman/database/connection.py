@@ -21,7 +21,8 @@ def get_database_path(db_name: str, db_dir: Optional[str] = None) -> str:
     2. Environment variables (CASMAN_PARTS_DB, CASMAN_ASSEMBLED_DB)
     3. config.yaml settings (CASMAN_PARTS_DB, CASMAN_ASSEMBLED_DB)
     4. XDG user data directory (~/.local/share/casman/databases/) - preferred for casman.antenna
-    5. Project root database directory (only for full CAsMan project with setup.py)
+    5. Project root database directory (a full CAsMan checkout: pyproject.toml,
+       a casman/ package and the database file)
 
     Parameters
     ----------
@@ -62,19 +63,6 @@ def get_database_path(db_name: str, db_dir: Optional[str] = None) -> str:
     if xdg_db_path.exists():
         return str(xdg_db_path)
     
-    # If running full CAsMan project with setup.py, also check project database
-    # This allows development/server installations to use local database/
-    current_dir = os.path.dirname(os.path.abspath(__file__))
-    while current_dir != os.path.dirname(current_dir):  # Stop at filesystem root
-        setup_py = os.path.join(current_dir, "setup.py")
-        project_db = os.path.join(current_dir, "database", db_name)
-        
-        # Only use project database if setup.py exists (indicates full project installation)
-        if os.path.exists(setup_py) and os.path.exists(project_db):
-            return project_db
-        
-        current_dir = os.path.dirname(current_dir)
-
     # Always fallback to XDG path (sync_databases will populate it)
     # BUT: if we're in the full project (has pyproject.toml with casman project),
     # use project database instead for web app and server usage
