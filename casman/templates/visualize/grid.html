@@ -35,6 +35,7 @@
             --fill-low: #fde6e6;
             --fill-most: #fff4c2;
             --fill-p1: #dcf2dd;
+            --fill-p2: #ebe1fb;
             --fill-both: #dbe9ff;
 
             font-family: 'National Park', sans-serif;
@@ -56,6 +57,7 @@
             --fill-low: #3b1717;
             --fill-most: #3a3110;
             --fill-p1: #12301a;
+            --fill-p2: #2b1d47;
             --fill-both: #12263f;
         }
         * { box-sizing: border-box; }
@@ -188,6 +190,7 @@
         .legend .tint.low { background: var(--fill-low); }
         .legend .tint.most { background: var(--fill-most); }
         .legend .tint.p1 { background: var(--fill-p1); }
+        .legend .tint.p2 { background: var(--fill-p2); }
         .legend .tint.both { background: var(--fill-both); }
 
         /* ---- the grid ---- */
@@ -230,6 +233,7 @@
         td.fill-low { background: var(--fill-low); }
         td.fill-most { background: var(--fill-most); }
         td.fill-p1 { background: var(--fill-p1); }
+        td.fill-p2 { background: var(--fill-p2); }
         td.fill-both { background: var(--fill-both); }
         /* Hover: a soft shade of the cell's own colour, no outline */
         .grid-table td:hover { filter: brightness(0.93); }
@@ -443,6 +447,7 @@
                 <span><span class="swatch off"></span>not scanned</span>
                 <span><span class="tint both"></span>P1 + P2 complete</span>
                 <span><span class="tint p1"></span>P1 complete</span>
+                <span><span class="tint p2"></span>P2 complete</span>
                 <span><span class="tint most"></span>over half</span>
                 <span><span class="tint low"></span>half or less</span>
             </div>

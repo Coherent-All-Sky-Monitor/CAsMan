@@ -1001,6 +1001,8 @@ def antenna_grid():
                 fill = "both"        # blue: both chains reach a SNAP port
             elif p1_done:
                 fill = "p1"          # green: the P1 chain reaches a SNAP port
+            elif p2_done:
+                fill = "p2"          # violet: only the P2 chain reaches a SNAP port
             elif scanned * 2 > len(stages):
                 fill = "most"        # yellow: more than half scanned
             else:
