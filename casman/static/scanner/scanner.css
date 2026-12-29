@@ -597,3 +597,79 @@ body.dark-mode .guide-section li {
     font-size: 12px;
     opacity: 0.5;
 }
+
+/* Button text: iOS would otherwise use its blue link colour */
+button {
+    color: #000;
+}
+
+/* The four connection actions: one row on a wide screen, two by two on a phone */
+.button-grid button {
+    min-width: 0;            /* a button may shrink to its grid cell */
+}
+
+.action-row {
+    grid-template-columns: repeat(4, 1fr);
+}
+
+@media (max-width: 640px) {
+    .action-row {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}
+
+.history-by-inline {
+    display: none;
+}
+
+/* A table wider than the screen scrolls inside its box instead of spilling out */
+.history-table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 640px) {
+    .history-table {
+        font-size: 14px;
+    }
+    .history-table th,
+    .history-table td {
+        padding: 6px;
+    }
+    /* On a phone the name goes under the time instead of in its own column */
+    .history-table .history-by {
+        display: none;
+    }
+    .history-by-inline {
+        display: inline;
+    }
+}
+
+/* Bench test block on Part History */
+.bench-values {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+}
+
+.bench-value {
+    white-space: nowrap;
+}
+
+.bench-caption {
+    margin: 6px 0 10px;
+    font-size: 0.85em;
+    opacity: 0.8;
+}
+
+.bench-plot {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border-radius: 6px;
+    background: #fff;
+}
+
+.bench-links {
+    margin: 10px 0 0;
+}

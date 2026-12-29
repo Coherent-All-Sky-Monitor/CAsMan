@@ -93,3 +93,19 @@ def test_part_box_shows_current_draw_and_a_link(site):
     assert "mA" not in untested and "S-params" not in untested
     coax = format_display_data("CXS00003P1", {}, {})
     assert "S-params" not in coax and "1.75 m" in coax
+
+
+def test_part_history_carries_the_bench_test(monkeypatch):
+    """LNAs and backboards get their test record with plot and .s2p links; other parts get nothing."""
+    record = diagnostics.parse_log(
+        "part_number,current_draw_mA,S11_dB,S21_dB,S12_dB,S22_dB,timestamp\n"
+        "LNA00371P1,71.2,-12.1,38.4,-55.0,-14.2,2026-11-02T10:00:00\n"
+    )
+    monkeypatch.setattr(diagnostics, "get_part_diagnostics", lambda: record)
+    test = diagnostics.bench_test_for("lna00371p1")
+    assert test["tested"] and test["current_draw_ma"] == 71.2
+    assert test["plot_url"].endswith("/LNA/s_params/plots/LNA00371P1.png")
+    assert test["s2p_url"].endswith("/LNA/s_params/touchstone/LNA00371P1.s2p")
+    assert diagnostics.bench_test_for("BAC00119P1") == {"part_number": "BAC00119P1", "tested": False}
+    assert diagnostics.bench_test_for("ANT00001P1") is None
+    assert diagnostics.touchstone_url("CXS00001P1") is None

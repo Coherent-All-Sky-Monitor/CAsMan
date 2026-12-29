@@ -33,6 +33,7 @@ from casman.assembly.jumper import (
     pol_number,
     snap_port_for_position,
 )
+from casman.web.diagnostics import bench_test_for
 from casman.database.actor import actor_from_headers, get_actor, set_actor
 from casman.database.connection import get_database_path
 from casman.database.operations import add_part_note, get_part_notes
@@ -922,6 +923,8 @@ def get_part_history():
                     "part_number": part_number,
                     "history": history,
                     "notes": notes_list,
+                    # LNAs and backboards: test values, plot and .s2p links
+                    "bench_test": bench_test_for(part_number),
                 }
             )
 

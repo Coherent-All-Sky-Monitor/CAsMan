@@ -10,7 +10,8 @@ file each, so that file *is* the page's table. CAsMan reads the same file
 when a page needs it and keeps the result in memory for a few minutes, so
 the pages always show what the site currently shows and nobody has to load
 or refresh anything. Nothing is stored in the database, and plots and
-Touchstone files are never downloaded: CAsMan only links to them.
+Touchstone files are never downloaded: CAsMan only links to them (the Part
+History page shows the plot by pointing the browser at the site's image).
 
 If the site cannot be reached the last values read are kept; before any
 successful read the pages simply show no test data.
@@ -23,7 +24,7 @@ import os
 import re
 import threading
 import time
-from typing import Dict, List, Optional
+from typing import Dict, Optional
 
 from casman.config import get_config
 
@@ -65,6 +66,14 @@ def plot_url(part_number: str) -> Optional[str]:
     return f"{base_url()}/{SOURCES[part[:3]][0]}/s_params/plots/{part}.png"
 
 
+def touchstone_url(part_number: str) -> Optional[str]:
+    """Link to a part's Touchstone (.s2p) file on the site (LNAs and backboards only)."""
+    part = str(part_number).strip().upper()
+    if not _PART.match(part):
+        return None
+    return f"{base_url()}/{SOURCES[part[:3]][0]}/s_params/touchstone/{part}.s2p"
+
+
 def _number(value) -> Optional[float]:
     try:
         return float(value)
@@ -88,6 +97,7 @@ def parse_log(text: str) -> Dict[str, dict]:
             "s22_db": _number(row.get("S22_dB")),
             "measured_at": (row.get("timestamp") or "").strip(),
             "plot_url": plot_url(part),
+            "s2p_url": touchstone_url(part),
         }
         if part not in latest or entry["measured_at"] >= latest[part]["measured_at"]:
             latest[part] = entry
@@ -109,7 +119,8 @@ def get_part_diagnostics() -> Dict[str, dict]:
     """Current bench-test results for every tested LNA and backboard.
 
     Keyed by part number; each value has ``current_draw_ma``, ``s11_db``,
-    ``s21_db``, ``s12_db``, ``s22_db``, ``measured_at`` and ``plot_url``.
+    ``s21_db``, ``s12_db``, ``s22_db``, ``measured_at``, ``plot_url`` and
+    ``s2p_url``.
     Read from the site when the copy in memory is older than
     ``MAX_AGE_SECONDS``; otherwise answered from memory.
     """
@@ -153,10 +164,25 @@ def summary_for(part_number: str) -> Optional[dict]:
     }
 
 
+def bench_test_for(part_number: str) -> Optional[dict]:
+    """A part's bench test for the Part History page.
+
+    None for part types that are not bench-tested (only LNAs and backboards
+    are). Otherwise the part's record from :func:`get_part_diagnostics`
+    with ``"tested": True``, or ``{"tested": False}`` when the site's log
+    has no row for it.
+    """
+    part = str(part_number).strip().upper()
+    if not _PART.match(part):
+        return None
+    record = get_part_diagnostics().get(part)
+    return dict(record, tested=True) if record else {"part_number": part, "tested": False}
+
+
 def _reset_for_tests() -> None:
     global _cache, _next_read
     with _lock:
         _cache, _next_read = {}, 0.0
 
 
-__all__ = ["base_url", "log_url", "plot_url", "parse_log", "get_part_diagnostics", "summary_for"]
+__all__ = ["base_url", "log_url", "plot_url", "touchstone_url", "parse_log", "bench_test_for", "get_part_diagnostics", "summary_for"]

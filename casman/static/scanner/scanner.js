@@ -1383,6 +1383,40 @@ function fetchPartHistoryFromBuilder() {
     fetchPartHistoryByNumber(partNumber);
 }
 
+// Bench test of an LNA or backboard: the values at 444 MHz, the S-parameter
+// plot and the link to the .s2p file, all on the commissioning site. The
+// plot is shown by pointing the image at the site; nothing is copied here.
+function benchTestHtml(test) {
+    if (!test) return '';   // not a bench-tested part type
+    let body;
+    if (!test.tested) {
+        body = '<p class="history-no-data">No bench-test data on the commissioning site for this part</p>';
+    } else {
+        const values = [
+            ['Current draw', test.current_draw_ma, 'mA'],
+            ['S11', test.s11_db, 'dB'], ['S21', test.s21_db, 'dB'],
+            ['S12', test.s12_db, 'dB'], ['S22', test.s22_db, 'dB']
+        ].filter(v => v[1] !== null && v[1] !== undefined)
+            .map(v => `<span class="bench-value"><small>${v[0]}</small> <strong>${v[1]} ${v[2]}</strong></span>`).join('');
+        body = `
+            <div class="bench-values">${values}</div>
+            <p class="bench-caption">S-parameters at 444 MHz${test.measured_at ? ', tested ' + test.measured_at.slice(0, 10) : ''}</p>
+            <a href="${test.plot_url}" target="_blank" rel="noopener">
+                <img class="bench-plot" src="${test.plot_url}" alt="S-parameter plot of ${test.part_number}"
+                     onerror="this.parentElement.outerHTML='<p class=&quot;history-no-data&quot;>No plot on the commissioning site for this part</p>'">
+            </a>
+            <p class="bench-links">
+                <a href="${test.s2p_url}" target="_blank" rel="noopener">Touchstone file (.s2p)</a> ·
+                <a href="${test.plot_url}" target="_blank" rel="noopener">Open plot</a>
+            </p>`;
+    }
+    return `
+        <div class="history-notes-container">
+            <h4 class="history-section-title">Bench Test</h4>
+            ${body}
+        </div>`;
+}
+
 async function fetchPartHistoryByNumber(partNumber) {
     const resultsDiv = document.getElementById('history-results');
     resultsDiv.innerHTML = '<div class="status-info">⏳ Loading history...</div>';
@@ -1404,13 +1438,14 @@ async function fetchPartHistoryByNumber(partNumber) {
                 outputHTML += `
                     <div style="margin-bottom: 20px;">
                         <h4 class="history-section-title">Connection History (${result.history.length} record(s))</h4>
+                        <div class="history-table-wrap">
                         <table class="history-table">
                             <thead>
                                 <tr>
                                     <th>Connected Part</th>
                                     <th>Timestamp</th>
                                     <th>Action</th>
-                                    <th>By</th>
+                                    <th class="history-by">By</th>
                                 </tr>
                             </thead>
                             <tbody>`;
@@ -1419,26 +1454,28 @@ async function fetchPartHistoryByNumber(partNumber) {
                     const otherPart = record.part_number === partNumber ? record.connected_to : record.part_number;
                     const otherPartType = record.part_number === partNumber ? record.connected_to_type : record.part_type;
 
-                    const statusIcon = record.status === 'connected' ? '[C]' : '[D]';
                     const statusText = record.status === 'connected' ? 'Connected' : 'Disconnected';
                     const rowClass = record.status === 'connected' ? 'history-row-connected' : 'history-row-disconnected';
 
                     outputHTML += `
                         <tr class="${rowClass}">
                             <td><strong>${otherPart}</strong><br><small>${otherPartType}</small></td>
-                            <td><small>${record.timestamp}</small></td>
-                            <td style="text-align: center;">${statusIcon} ${statusText}</td>
-                            <td style="text-align: center;"><small>${record.scanned_by || '—'}</small></td>
+                            <td><small>${record.timestamp}</small>${record.scanned_by ? `<small class="history-by-inline"><br>by ${record.scanned_by}</small>` : ''}</td>
+                            <td style="text-align: center;">${statusText}</td>
+                            <td class="history-by" style="text-align: center;"><small>${record.scanned_by || '—'}</small></td>
                         </tr>`;
                 });
 
                 outputHTML += `
                             </tbody>
                         </table>
+                        </div>
                     </div>`;
             } else {
                 outputHTML += `<p class="history-no-data">ℹ️ No connection history found</p>`;
             }
+
+            outputHTML += benchTestHtml(result.bench_test);
 
             // Display notes section
             if (result.notes && result.notes.length > 0) {

@@ -75,7 +75,8 @@ file each, so that file *is* the page's table. CAsMan reads the same file
 when a page needs it and keeps the result in memory for a few minutes, so
 the pages always show what the site currently shows and nobody has to load
 or refresh anything. Nothing is stored in the database, and plots and
-Touchstone files are never downloaded: CAsMan only links to them.
+Touchstone files are never downloaded: CAsMan only links to them (the Part
+History page shows the plot by pointing the browser at the site's image).
 
 If the site cannot be reached the last values read are kept; before any
 successful read the pages simply show no test data.
@@ -84,9 +85,11 @@ successful read the pages simply show no test data.
 - `base_url()` - Root of the commissioning site (config key ``commissioning
 - `log_url()` - Address of the log behind the site's table for 'LNA' or 'BAC'
 - `plot_url()` - Link to a part's S-parameter plot on the site (LNAs and backboards only)
+- `touchstone_url()` - Link to a part's Touchstone (
 - `parse_log()` - The log's rows by part number, keeping the latest test of each part
 - `get_part_diagnostics()` - Current bench-test results for every tested LNA and backboard
 - `summary_for()` - What the pages show for a tested LNA or backboard, or None
+- `bench_test_for()` - A part's bench test for the Part History page
 
 ### visualize
 
@@ -504,7 +507,8 @@ file each, so that file *is* the page's table. CAsMan reads the same file
 when a page needs it and keeps the result in memory for a few minutes, so
 the pages always show what the site currently shows and nobody has to load
 or refresh anything. Nothing is stored in the database, and plots and
-Touchstone files are never downloaded: CAsMan only links to them.
+Touchstone files are never downloaded: CAsMan only links to them (the Part
+History page shows the plot by pointing the browser at the site's image).
 
 If the site cannot be reached the last values read are kept; before any
 successful read the pages simply show no test data.
@@ -553,6 +557,14 @@ Link to a part's S-parameter plot on the site (LNAs and backboards only).
 
 ---
 
+### touchstone_url
+
+**Signature:** `touchstone_url(part_number: str) -> Optional[str]`
+
+Link to a part's Touchstone (.s2p) file on the site (LNAs and backboards only).
+
+---
+
 ### parse_log
 
 **Signature:** `parse_log(text: str) -> Dict[str, dict]`
@@ -565,7 +577,7 @@ The log's rows by part number, keeping the latest test of each part.
 
 **Signature:** `get_part_diagnostics() -> Dict[str, dict]`
 
-Current bench-test results for every tested LNA and backboard. Keyed by part number; each value has ``current_draw_ma``, ``s11_db``, ``s21_db``, ``s12_db``, ``s22_db``, ``measured_at`` and ``plot_url``. Read from the site when the copy in memory is older than ``MAX_AGE_SECONDS``; otherwise answered from memory.
+Current bench-test results for every tested LNA and backboard. Keyed by part number; each value has ``current_draw_ma``, ``s11_db``, ``s21_db``, ``s12_db``, ``s22_db``, ``measured_at``, ``plot_url`` and ``s2p_url``. Read from the site when the copy in memory is older than ``MAX_AGE_SECONDS``; otherwise answered from memory.
 
 ---
 
@@ -574,6 +586,14 @@ Current bench-test results for every tested LNA and backboard. Keyed by part num
 **Signature:** `summary_for(part_number: str) -> Optional[dict]`
 
 What the pages show for a tested LNA or backboard, or None. ``{"current_draw_ma", "plot_url", "title"}``: the current draw, the link to the S-parameter plot, and a tooltip with the values at 444 MHz.
+
+---
+
+### bench_test_for
+
+**Signature:** `bench_test_for(part_number: str) -> Optional[dict]`
+
+A part's bench test for the Part History page. None for part types that are not bench-tested (only LNAs and backboards are). Otherwise the part's record from :func:`get_part_diagnostics` with ``"tested": True``, or ``{"tested": False}`` when the site's log has no row for it.
 
 ---
 
