@@ -21,7 +21,10 @@ Provides web interface for scanning, connecting, and disconnecting parts.
 - `validate_snap_part()` - Validate SNAP part number format (SNAP<chassis><slot><port>)
 - `validate_connection_sequence()` - Validate that connection follows the proper chain sequence
 - `format_snap_part()` - Format SNAP part number from chassis, slot, and port
+- `snap_polarization_error()` - Why a part of this polarization may not plug into this SNAP input, or None
+- `plan_backboard_connection()` - Work out everything that connecting a backboard at a grid position involves
 - `get_existing_connections()` - Get all existing connections for a part where latest status is 'connected'
+- `whoami()` - The name scans will be recorded under (None when not signed in)
 - `scanner_index()` - Render the scanner interface
 - `validate_part()` - Validate a scanned or entered part number and return existing connections
 - `get_connections()` - Get all active connections for a part
@@ -29,6 +32,10 @@ Provides web interface for scanning, connecting, and disconnecting parts.
 - `format_snap_part_route()` - Format SNAP part number from chassis, slot, and port
 - `record_connection()` - Record a new connection between two parts, preventing duplicates
 - `record_disconnection()` - Record a disconnection between two parts
+- `remove_part()` - Disconnect a part from everything it is connected to, as one unit
+- `replace_part()` - Put a new part in an old part's place, as one unit
+- `backboard_plan()` - Preview connecting a backboard at a grid position (nothing is recorded)
+- `connect_backboard()` - Connect a backboard at a grid position
 - `add_parts()` - Add new part numbers for a given part type
 - `get_part_history()` - Get complete connection/disconnection history and notes for a part
 - `add_note()` - Add a note to a part
@@ -37,6 +44,7 @@ Provides web interface for scanning, connecting, and disconnecting parts.
 - `check_position_status()` - Check if a grid position is occupied
 - `api_assign_position()` - Assign an antenna to a grid position
 - `api_get_antenna_position()` - Get grid position for an antenna
+- `link_key()` - No docstring available
 
 ### server
 
@@ -53,6 +61,33 @@ Provides development and production server runners.
 **Classes:**
 - `StandaloneApplication` - No docstring available
 
+### diagnostics
+
+Bench-test results for LNAs and backboards, read from the commissioning site.
+
+Every LNA and backboard is characterised before it goes on the array. The
+commissioning site (http://casm-telescope.com/commissioning/) publishes, per
+part type, a log with the current draw and the S-parameters at 444 MHz, and
+per part an S-parameter plot.
+
+The log pages on that site are filled in by the browser from one small CSV
+file each, so that file *is* the page's table. CAsMan reads the same file
+when a page needs it and keeps the result in memory for a few minutes, so
+the pages always show what the site currently shows and nobody has to load
+or refresh anything. Nothing is stored in the database, and plots and
+Touchstone files are never downloaded: CAsMan only links to them.
+
+If the site cannot be reached the last values read are kept; before any
+successful read the pages simply show no test data.
+
+**Functions:**
+- `base_url()` - Root of the commissioning site (config key ``commissioning
+- `log_url()` - Address of the log behind the site's table for 'LNA' or 'BAC'
+- `plot_url()` - Link to a part's S-parameter plot on the site (LNAs and backboards only)
+- `parse_log()` - The log's rows by part number, keeping the latest test of each part
+- `get_part_diagnostics()` - Current bench-test results for every tested LNA and backboard
+- `summary_for()` - What the pages show for a tested LNA or backboard, or None
+
 ### visualize
 
 Visualization Blueprint for CAsMan Web Application
@@ -65,17 +100,32 @@ Provides web interface for viewing assembly chain connections.
 - `get_all_chains()` - Fetch all connection chains from the assembled_casm
 - `get_duplicate_info()` - Get information about duplicate connections
 - `get_last_update()` - Get the latest timestamp from the database
+- `jumper_for_chain()` - The jumper to show for a chain that ends at a SNAP input
 - `format_display_data()` - Format part display data for visualization
+- `format_pol_cell()` - Format one polarization half (P1 or P2) of an antenna box
+- `cable_grid_code()` - Grid position implied by a coax cable's serial number, or None
+- `build_chain_blocks()` - Group chains into one block per antenna / grid position
+- `build_grid_status()` - Per-position chain status for the Core Grid page
+- `build_position_detail()` - Rows for the Core Grid detail panel: one row per part type, P1 and P2
 - `visualize_static()` - Serve static files for visualization (fonts, etc
 - `visualize_index()` - Render the visualization interface
-- `antenna_grid()` - Display antenna grid position visualization
-- `snap_ports()` - Display SNAP port visualization with 4x3 grids for each chassis/slot
+- `antenna_grid()` - Display the antenna grid with per-position chain status
+- `snap_ports()` - SNAP ports: which chain feeds each ADC input
 - `admin()` - Display admin panel
 - `load_grid_positions()` - Load grid positions from CSV
 - `load_snap_boards()` - Load SNAP boards from CSV
 - `sync_to_github()` - Push databases to GitHub Releases (server-side)
 - `sync_status()` - Get current sync status
 - `ts()` - No docstring available
+- `type_index()` - No docstring available
+- `in_assembly_order()` - No docstring available
+- `get_group()` - No docstring available
+- `sort_key()` - No docstring available
+- `pol_status()` - No docstring available
+- `board_for()` - No docstring available
+- `make_cell()` - No docstring available
+- `port_info()` - No docstring available
+- `place()` - No docstring available
 
 ### app
 
@@ -129,11 +179,43 @@ Formatted SNAP part number (e.g., SNAP1A00)
 
 ---
 
+### snap_polarization_error
+
+**Signature:** `snap_polarization_error(part_number: str, polarization, snap_part: str) -> Optional[str]`
+
+Why a part of this polarization may not plug into this SNAP input, or None. Even ADC ports (0, 2, ...) are the P1 / "A" inputs and odd ports the P2 / "B" inputs. A P1 part must never be recorded on a P2 input or the reverse.
+
+---
+
+### plan_backboard_connection
+
+**Signature:** `plan_backboard_connection(part_number: str, grid_code: str, pol_letter: str) -> Dict`
+
+Work out everything that connecting a backboard at a grid position involves. The position and polarization fix the long coax feeding the backboard, the jumper cable and the SNAP input, so nothing else has to be chosen.
+
+**Returns:**
+
+long coax, jumper and SNAP input, the ``connects`` still to be recorded
+and the ``disconnects`` (existing connections in the way) that have to be
+undone first.
+
+---
+
 ### get_existing_connections
 
 **Signature:** `get_existing_connections(part_number: str) -> List[Dict]`
 
-Get all existing connections for a part where latest status is 'connected'.
+Get all existing connections for a part where latest status is 'connected'. A connection into a SNAP input also carries ``jumper``: the jumper cable on that input (see :mod:`casman.assembly.jumper`).
+
+---
+
+### whoami
+
+*@scanner_bp.route('/api/whoami', methods=['GET'])*
+
+**Signature:** `whoami()`
+
+The name scans will be recorded under (None when not signed in).
 
 ---
 
@@ -204,6 +286,46 @@ Record a new connection between two parts, preventing duplicates.
 **Signature:** `record_disconnection()`
 
 Record a disconnection between two parts.
+
+---
+
+### remove_part
+
+*@scanner_bp.route('/api/remove-part', methods=['POST'])*
+
+**Signature:** `remove_part()`
+
+Disconnect a part from everything it is connected to, as one unit. Either every connection is disconnected or, if recording fails, none is.
+
+---
+
+### replace_part
+
+*@scanner_bp.route('/api/replace-part', methods=['POST'])*
+
+**Signature:** `replace_part()`
+
+Put a new part in an old part's place, as one unit. The old part is disconnected from everything and the new part is connected to the same parts. All of it is recorded together: if anything cannot be recorded, nothing changes, so a part is never left half moved. An optional ``note`` is added to both parts afterwards.
+
+---
+
+### backboard_plan
+
+*@scanner_bp.route('/api/backboard-plan', methods=['POST'])*
+
+**Signature:** `backboard_plan()`
+
+Preview connecting a backboard at a grid position (nothing is recorded).
+
+---
+
+### connect_backboard
+
+*@scanner_bp.route('/api/connect-backboard', methods=['POST'])*
+
+**Signature:** `connect_backboard()`
+
+Connect a backboard at a grid position. Records long coax -> backboard and backboard -> SNAP input. Connections in the way are only undone when ``replace`` is true, and then everything is written as one unit.
 
 ---
 
@@ -287,6 +409,14 @@ Get grid position for an antenna.
 
 ---
 
+### link_key
+
+**Signature:** `link_key(conn: Dict) -> Tuple[str, str]`
+
+No docstring available.
+
+---
+
 ## Server Module Details
 
 Provides development and production server runners.
@@ -361,6 +491,91 @@ No docstring available.
 
 ---
 
+## Diagnostics Module Details
+
+Every LNA and backboard is characterised before it goes on the array. The
+commissioning site (http://casm-telescope.com/commissioning/) publishes, per
+part type, a log with the current draw and the S-parameters at 444 MHz, and
+per part an S-parameter plot.
+
+The log pages on that site are filled in by the browser from one small CSV
+file each, so that file *is* the page's table. CAsMan reads the same file
+when a page needs it and keeps the result in memory for a few minutes, so
+the pages always show what the site currently shows and nobody has to load
+or refresh anything. Nothing is stored in the database, and plots and
+Touchstone files are never downloaded: CAsMan only links to them.
+
+If the site cannot be reached the last values read are kept; before any
+successful read the pages simply show no test data.
+
+## Constants
+
+### DEFAULT_BASE_URL
+
+**Value:** `'https://casm-telescope.com/commissioning'`
+
+### MAX_AGE_SECONDS
+
+**Value:** `600`
+
+### RETRY_SECONDS
+
+**Value:** `60`
+
+### TIMEOUT_SECONDS
+
+**Value:** `4`
+
+## Functions
+
+### base_url
+
+**Signature:** `base_url() -> str`
+
+Root of the commissioning site (config key ``commissioning.base_url``).
+
+---
+
+### log_url
+
+**Signature:** `log_url(prefix: str) -> str`
+
+Address of the log behind the site's table for 'LNA' or 'BAC'.
+
+---
+
+### plot_url
+
+**Signature:** `plot_url(part_number: str) -> Optional[str]`
+
+Link to a part's S-parameter plot on the site (LNAs and backboards only).
+
+---
+
+### parse_log
+
+**Signature:** `parse_log(text: str) -> Dict[str, dict]`
+
+The log's rows by part number, keeping the latest test of each part.
+
+---
+
+### get_part_diagnostics
+
+**Signature:** `get_part_diagnostics() -> Dict[str, dict]`
+
+Current bench-test results for every tested LNA and backboard. Keyed by part number; each value has ``current_draw_ma``, ``s11_db``, ``s21_db``, ``s12_db``, ``s22_db``, ``measured_at`` and ``plot_url``. Read from the site when the copy in memory is older than ``MAX_AGE_SECONDS``; otherwise answered from memory.
+
+---
+
+### summary_for
+
+**Signature:** `summary_for(part_number: str) -> Optional[dict]`
+
+What the pages show for a tested LNA or backboard, or None. ``{"current_draw_ma", "plot_url", "title"}``: the current draw, the link to the S-parameter plot, and a tooltip with the values at 444 MHz.
+
+---
+
 ## Visualize Module Details
 
 Provides web interface for viewing assembly chain connections.
@@ -395,7 +610,7 @@ Fetch all connection chains from the assembled_casm.db database.
 
 **Signature:** `get_duplicate_info() -> Dict[str, List[str]]`
 
-Get information about duplicate connections.
+Get information about duplicate connections. A part is a duplicate target when more than one part is connected into it. Returns ``{target: [sources]}`` for those.
 
 ---
 
@@ -407,11 +622,84 @@ Get the latest timestamp from the database.
 
 ---
 
+### jumper_for_chain
+
+**Signature:** `jumper_for_chain(snap_part: str, grid_code: Optional[str], pol_name: Optional[str]) -> Optional[dict]`
+
+The jumper to show for a chain that ends at a SNAP input. Each SNAP input is wired for one grid position and polarization, and its jumper is named after that position. When the chain plugged in comes from that position (or its position is not known) this is that jumper, with ``standard`` True. When the chain comes from a different position, the named jumper is not the cable in use, so no jumper name is claimed: ``backboard_end`` reads "non-standard", ``snap_end`` is the input's own label, ``standard`` is False and ``wired_for`` says which position the input belongs to.
+
+---
+
 ### format_display_data
 
 **Signature:** `format_display_data(part: str, connections: Dict[str, Tuple[Optional[str], Optional[str], Optional[str]]], duplicates: Dict[str, List[str]], snap_board_info: Optional[Dict[Tuple[int, str], Dict[str, str]]]) -> str`
 
 Format part display data for visualization.
+
+---
+
+### format_pol_cell
+
+**Signature:** `format_pol_cell(part: Optional[str], pol: str, connections: Dict[str, Tuple[Optional[str], Optional[str], Optional[str]]], duplicates: Dict[str, List[str]]) -> str`
+
+Format one polarization half (P1 or P2) of an antenna box. Shows the polarization label, linked to that antenna part's history, with the same FRM / NOW / NXT timestamps a part box carries. ``part`` is None when no antenna is known for the position; the label is then plain text.
+
+---
+
+### cable_grid_code
+
+**Signature:** `cable_grid_code(part: str, coax_prefixes: List[str]) -> Optional[str]`
+
+Grid position implied by a coax cable's serial number, or None. Coax cables in the core array are numbered along the grid in row-major order from the north-west corner (cable 1 = first east column of the northernmost row), so a cable number implies a grid position. This is an inference from the part number, not a recorded position.
+
+---
+
+### build_chain_blocks
+
+**Signature:** `build_chain_blocks(chains: List[List[str]], selected_part: Optional[str]) -> Tuple[List[dict], List[List[str]], int]`
+
+Group chains into one block per antenna / grid position. Each block is drawn as a single antenna box (antenna number and grid position on the left, a P1 half and a P2 half on the right) with the two polarization chains leaving from their halves. Parts sit in a fixed column per part type so the two polarizations line up. A chain that does not start at an antenna (a fragment) is placed in the block of the grid position implied by its coax cable number and marked as a fragment. Fragments with no coax part, and chains whose part types are not in assembly order, are returned separately as unplaced chains.
+
+**Parameters:**
+
+chains : list of list of str
+All connected chains, each a list of part numbers from head to tail.
+selected_part : str, optional
+Search term. A part number keeps only the chain containing it. An
+antenna number without polarization, or a grid code, keeps that whole
+block.
+
+**Returns:**
+
+(blocks, unplaced, n_cols)
+``blocks`` is the ordered list of block dicts for the template,
+``unplaced`` the chains drawn as plain rows, and ``n_cols`` the number
+of part-type columns after the antenna.
+
+---
+
+### build_grid_status
+
+**Signature:** `build_grid_status(chains: List[List[str]]) -> Tuple[Dict[str, dict], dict]`
+
+Per-position chain status for the Core Grid page. For every grid position that has anything connected, report how far each polarization's chain gets, one stage per part type after the antenna (LNA, short coax, long coax, backboard, SNAP).
+
+**Returns:**
+
+(status, grouped)
+``status`` maps grid_code -> {"P1": pol_status, "P2": pol_status} where
+pol_status is {"stages": [state, ...], "summary": str} and each state
+is "on" (scanned in the antenna's chain), "frag" (a fragment placed by
+its cable number) or "off" (nothing recorded). ``grouped`` is the
+result of :func:`_group_chains`, for reuse by the caller.
+
+---
+
+### build_position_detail
+
+**Signature:** `build_position_detail(group: Optional[dict], grouped: dict, connections: Dict[str, Tuple[Optional[str], Optional[str], Optional[str]]], snap_board_info: Optional[Dict[Tuple[int, str], Dict[str, str]]]) -> List[dict]`
+
+Rows for the Core Grid detail panel: one row per part type, P1 and P2. Each row is {"stage": name, "P1": slot, "P2": slot}; a slot is None when nothing is recorded, otherwise {"part", "fragment", "time", "board"} where ``time`` is when the part was connected to the one before it and ``board`` carries SNAP board details for a SNAP port.
 
 ---
 
@@ -442,7 +730,7 @@ Render the visualization interface.
 
 **Signature:** `antenna_grid()`
 
-Display antenna grid position visualization.
+Display the antenna grid with per-position chain status. Everything on this page is read from the local databases. It deliberately does not call the ``casman.antenna`` chain helpers, which check GitHub Releases and can download a database snapshot over the local copy.
 
 ---
 
@@ -452,7 +740,7 @@ Display antenna grid position visualization.
 
 **Signature:** `snap_ports()`
 
-Display SNAP port visualization with 4x3 grids for each chassis/slot.
+SNAP ports: which chain feeds each ADC input. Laid out like the Core Grid page: a compact map of every port on the left, and the selected port's board details and chain beside it.
 
 ---
 
@@ -509,6 +797,78 @@ Get current sync status.
 ### ts
 
 **Signature:** `ts(val: Optional[str]) -> str`
+
+No docstring available.
+
+---
+
+### type_index
+
+**Signature:** `type_index(part: str) -> Optional[int]`
+
+No docstring available.
+
+---
+
+### in_assembly_order
+
+**Signature:** `in_assembly_order(chain: List[str]) -> bool`
+
+No docstring available.
+
+---
+
+### get_group
+
+**Signature:** `get_group(grid_code: Optional[str], antenna: Optional[str]) -> dict`
+
+No docstring available.
+
+---
+
+### sort_key
+
+**Signature:** `sort_key(item: Tuple[Tuple[str, str], dict]) -> tuple`
+
+No docstring available.
+
+---
+
+### pol_status
+
+**Signature:** `pol_status(pol: dict) -> dict`
+
+No docstring available.
+
+---
+
+### board_for
+
+**Signature:** `board_for(part: str, pol_name: Optional[str]) -> Optional[dict]`
+
+No docstring available.
+
+---
+
+### make_cell
+
+**Signature:** `make_cell(direction: str, row_offset: int, col: int) -> dict`
+
+No docstring available.
+
+---
+
+### port_info
+
+**Signature:** `port_info(chassis: int, slot: str, port: int) -> dict`
+
+No docstring available.
+
+---
+
+### place
+
+**Signature:** `place(chain: List[str], fragment: bool) -> None`
 
 No docstring available.
 

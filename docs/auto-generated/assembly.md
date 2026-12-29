@@ -32,6 +32,9 @@ in the assembled database.
 **Functions:**
 - `record_assembly_connection()` - Record an assembly connection or disconnection in the database with explicit timestamps
 - `record_assembly_disconnection()` - Record an assembly disconnection in the database
+- `record_assembly_events()` - Record several connection / disconnection events as one unit
+- `get_current_connections()` - Connections a part is in right now, in either direction
+- `link_matching_long_coax()` - Record short coax -> long coax for a cable pair, if it is not there yet
 
 ### interactive
 
@@ -47,6 +50,8 @@ and assembling parts.
 - `check_target_connections()` - Check if the target part can accept a new connection
 - `validate_part_in_database()` - Validate if a part exists in the parts database or SNAP mapping
 - `validate_snap_part()` - Validate a SNAP part format (SNAP<chassis><slot><port>)
+- `connection_conflict()` - Why ``first_part -> connected_part`` may not be recorded, or ''
+- `connect_backboard_interactive()` - Connect a backboard to its SNAP input by way of the jumper cable
 - `scan_and_assemble_interactive()` - Interactive scanning and assembly function
 - `scan_and_disassemble_interactive()` - Interactive scanning and disassembly function
 - `main()` - Main entry point for assembly scanning CLI
@@ -60,6 +65,42 @@ statistics from the assembled database.
 
 **Functions:**
 - `get_assembly_connections()` - Get all assembly connections from the database
+
+### jumper
+
+SNAP jumper cables and the fixed grid-position to SNAP-input mapping.
+
+Between each backboard and its SNAP input there is a short jumper cable
+("JMP"). The jumpers carry no serial number or barcode, only two printed
+names, and they never move: which jumper goes to which SNAP input is fixed
+by the core grid. So a jumper is not stored as a part. Everything about it
+is worked out here from the grid position, or equally from the SNAP port.
+
+The rule (from "CASM snap cable lengths & labels"):
+
+* Each grid row feeds one SNAP board, north to south. The northernmost row
+  is chassis 1 slot A, the next row slot B, and so on through slot K, then
+  chassis 2 slot A, etc. With 43 rows that fills chassis 1-3 and chassis 4
+  slots A-J.
+* Within a board, the east column and polarization pick the input:
+  E1 P1 is input 1, E1 P2 is input 2, E2 P1 is input 3, ... E6 P2 is 12.
+* The printed input number runs 1-12; the ADC port used everywhere else in
+  CAsMan runs 0-11, so ``port = input - 1``. Even ports are P1 ("A"), odd
+  ports are P2 ("B").
+* A jumper is 24 inches long on slots D-H and 18 inches on the others.
+
+Printed names: ``N21,1A`` on the backboard end (row, east column, A/B) and
+``A1`` on the SNAP end (slot, input number).
+
+**Functions:**
+- `pol_number()` - Normalise a polarization (1, '1', 'P1', 'A', 2, '2', 'P2', 'B') to 1 or 2
+- `format_snap_part()` - No docstring available
+- `snap_port_for_position()` - SNAP input that a grid position's polarization is cabled to
+- `position_for_snap_port()` - Grid position and polarization cabled to a SNAP input, or None
+- `jumper_for_snap_port()` - The jumper cable plugged into a SNAP input, e
+- `jumper_for_position()` - The jumper cable for a grid position's polarization, or None
+- `jumper_for_backboard_label()` - The jumper whose backboard end is printed with this name, or None
+- `cable_number_for_position()` - Serial number of the coax cables that belong to a grid position
 
 ## __Init__ Module Details
 
@@ -234,6 +275,49 @@ True
 
 ---
 
+### record_assembly_events
+
+**Signature:** `record_assembly_events(events: List[dict], db_dir: Optional[str]) -> bool`
+
+Record several connection / disconnection events as one unit. Either every event is written or none is, so a workflow that has to disconnect one thing and connect another cannot be left half done.
+
+**Parameters:**
+
+events : list of dict
+Each with the keys ``part_number``, ``part_type``, ``polarization``,
+``connected_to``, ``connected_to_type``, ``connected_polarization``,
+``scan_time`` and ``connection_status`` ('connected' or 'disconnected').
+db_dir : str, optional
+Custom database directory for testing.
+
+**Returns:**
+
+bool
+True if all events were recorded, False if none were.
+
+---
+
+### get_current_connections
+
+**Signature:** `get_current_connections(part_number: str, db_dir: Optional[str], db_path: Optional[str]) -> List[dict]`
+
+Connections a part is in right now, in either direction. The assembly table is a log of connect / disconnect events. A pair of parts is connected when the latest event for that pair says so.
+
+**Returns:**
+
+``polarization``, ``connected_to``, ``connected_to_type``,
+``connected_polarization`` and ``scan_time``; empty on a database error.
+
+---
+
+### link_matching_long_coax
+
+**Signature:** `link_matching_long_coax(short_coax: str, db_dir: Optional[str]) -> Optional[str]`
+
+Record short coax -> long coax for a cable pair, if it is not there yet. The short and the long coax of a chain carry the same number and polarization (CXS00153P1 always goes to CXL00153P1), so that connection does not need scanning: it is recorded whenever something is connected to the short coax. Nothing is recorded unless ``short_coax`` is a short coax whose matching long coax exists, and neither cable already has a connection on that side. Returns the long coax part number when a link was recorded, otherwise None.
+
+---
+
 ## Interactive Module Details
 
 This module provides interactive command-line interfaces for scanning
@@ -310,6 +394,26 @@ Validate a SNAP part format (SNAP<chassis><slot><port>).
 **Returns:**
 
 tuple[bool, str, str]: (is_valid, part_type, polarization)
+
+---
+
+### connection_conflict
+
+**Signature:** `connection_conflict(first_part: str, connected_part: str) -> str`
+
+Why ``first_part -> connected_part`` may not be recorded, or ''. Each part has at most one outgoing and one incoming connection. This looks at the connections that are live now (the latest event per pair), so a part that was disconnected is free again.
+
+---
+
+### connect_backboard_interactive
+
+**Signature:** `connect_backboard_interactive(backboard: str, polarization: str) -> bool`
+
+Connect a backboard to its SNAP input by way of the jumper cable. The jumper cable between a backboard and the SNAP has no barcode, only a printed name at each end, and it fixes which SNAP input is used. So the two steps are asked for by those names: 1. backboard -> jumper: the name on the backboard end (``N21,1A``) 2. jumper -> SNAP: the name on the SNAP end (``A1``) The jumper is not stored; what is recorded is backboard -> SNAP input. A P1 backboard is only accepted on an "A" jumper and a P2 on a "B".
+
+**Returns:**
+
+connection was recorded).
 
 ---
 
@@ -404,5 +508,120 @@ List of (part_number, connected_to, scan_time, part_type, polarization) tuples.
 ...     print(f"{part} -> {connected} at {time}")
 ANTP1-00001 -> LNA-P1-00001 at 2024-01-01 10:00:00
 ```
+
+---
+
+## Jumper Module Details
+
+Between each backboard and its SNAP input there is a short jumper cable
+("JMP"). The jumpers carry no serial number or barcode, only two printed
+names, and they never move: which jumper goes to which SNAP input is fixed
+by the core grid. So a jumper is not stored as a part. Everything about it
+is worked out here from the grid position, or equally from the SNAP port.
+
+The rule (from "CASM snap cable lengths & labels"):
+
+* Each grid row feeds one SNAP board, north to south. The northernmost row
+  is chassis 1 slot A, the next row slot B, and so on through slot K, then
+  chassis 2 slot A, etc. With 43 rows that fills chassis 1-3 and chassis 4
+  slots A-J.
+* Within a board, the east column and polarization pick the input:
+  E1 P1 is input 1, E1 P2 is input 2, E2 P1 is input 3, ... E6 P2 is 12.
+* The printed input number runs 1-12; the ADC port used everywhere else in
+  CAsMan runs 0-11, so ``port = input - 1``. Even ports are P1 ("A"), odd
+  ports are P2 ("B").
+* A jumper is 24 inches long on slots D-H and 18 inches on the others.
+
+Printed names: ``N21,1A`` on the backboard end (row, east column, A/B) and
+``A1`` on the SNAP end (slot, input number).
+
+## Constants
+
+### SNAP_SLOTS
+
+**Value:** `'ABCDEFGHIJK'`
+
+### PORTS_PER_BOARD
+
+**Value:** `12`
+
+### LONG_JUMPER_SLOTS
+
+**Value:** `'DEFGH'`
+
+## Functions
+
+### pol_number
+
+**Signature:** `pol_number(pol) -> Optional[int]`
+
+Normalise a polarization (1, '1', 'P1', 'A', 2, '2', 'P2', 'B') to 1 or 2.
+
+---
+
+### format_snap_part
+
+**Signature:** `format_snap_part(chassis: int, slot: str, port: int) -> str`
+
+No docstring available.
+
+---
+
+### snap_port_for_position
+
+**Signature:** `snap_port_for_position(grid_code: str, pol) -> Optional[dict]`
+
+SNAP input that a grid position's polarization is cabled to.
+
+**Returns:**
+
+position is outside the core array or is not wired (for example the last
+two columns of the southernmost row).
+
+---
+
+### position_for_snap_port
+
+**Signature:** `position_for_snap_port(chassis: int, slot: str, port: int) -> Optional[dict]`
+
+Grid position and polarization cabled to a SNAP input, or None. The inverse of :func:`snap_port_for_position`. Returns ``{"grid_code", "pol", "row_label", "east_col"}`` where ``pol`` is 1 or 2.
+
+---
+
+### jumper_for_snap_port
+
+**Signature:** `jumper_for_snap_port(snap_part: str) -> Optional[dict]`
+
+The jumper cable plugged into a SNAP input, e.g. for ``SNAP1A00``.
+
+**Returns:**
+
+serves, or None if no jumper is defined for that input:
+{"backboard_end": "N21,1A", "snap_end": "A1", "length_in": 18,
+"grid_code": "CN021E01", "pol": 1, "snap_part": "SNAP1A00"}
+
+---
+
+### jumper_for_position
+
+**Signature:** `jumper_for_position(grid_code: str, pol) -> Optional[dict]`
+
+The jumper cable for a grid position's polarization, or None.
+
+---
+
+### jumper_for_backboard_label
+
+**Signature:** `jumper_for_backboard_label(label: str) -> Optional[dict]`
+
+The jumper whose backboard end is printed with this name, or None. Accepts the name as printed (``N21,1A``) and forgiving variants of it (lower case, a space instead of the comma, ``E01`` for the column).
+
+---
+
+### cable_number_for_position
+
+**Signature:** `cable_number_for_position(grid_code: str) -> Optional[int]`
+
+Serial number of the coax cables that belong to a grid position. Coax cables are numbered along the grid in row-major order from the north-west corner: cable 1 is the first east column of the northernmost row.
 
 ---

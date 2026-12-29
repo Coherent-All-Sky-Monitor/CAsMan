@@ -132,12 +132,64 @@ For the core array with 43 rows (N021 to S021) and 6 columns (E01-E06):
 - `grid_to_kernel_index()` - Convert grid coordinate to kernel index
 - `kernel_index_to_grid()` - Convert kernel index to grid coordinate
 - `get_array_index_map()` - Get complete kernel index mapping with antenna and SNAP port information
+- `get_by_packet_index()` - Everything about the analog chain that feeds a packet index
+- `to_input_table()` - One flat dict per analog chain, in grid order (P1 before P2)
+- `save()` - Write the per-chain table to a file and return the path
 - `get_by_kernel_index()` - Get information for a specific kernel index
 - `get_by_grid_code()` - Get information for a specific grid code
 - `plot_positions()` - Plot grid positions with labeled axes
+- `number()` - No docstring available
 
 **Classes:**
 - `KernelIndexArray` - Container for kernel index mapping arrays
+
+### inputs
+
+One row per analog chain: everything known about each grid position's
+two polarizations, read from the databases in a single pass.
+
+This is what the other mapping functions in :mod:`casman.antenna` are built
+from. For every grid position and polarization it gives the antenna, the
+scanned chain, the SNAP input and packet index the chain reaches, the three
+cables with their lengths and delays, and the position's coordinates.
+
+Cable delays
+------------
+Each chain has three cable sections, always given in this order::
+
+    (short coax, long coax, jumper)
+
+The short and long coax together run from the LNA to the backboard; the
+jumper runs from the backboard to the SNAP input. A section's delay is its
+length divided by the speed of light times the cable's velocity factor.
+
+Cable types and velocity factors come from ``config.yaml`` and can be
+changed there::
+
+    cables:
+      types:               # which cable each section is made of
+        short_coax: LMR100
+        long_coax: LMR195
+        jumper: RD316
+      velocity_factor:     # fraction of the speed of light
+        LMR100: 0.66
+        LMR195: 0.80
+        RD316: 0.695
+      exceptions:          # individual cables made of something else
+        CXS00105P1: LMR195
+
+The defaults below are the manufacturers' nominal figures.
+
+**Functions:**
+- `cable_type()` - Cable type of a section ('short_coax', 'long_coax' or 'jumper')
+- `velocity_factor()` - Velocity factor of a cable type, from the config or the defaults
+- `cable_delay_ns()` - Delay in nanoseconds of ``length_m`` metres of a cable type
+- `jumper_length_m()` - Length of the jumper on a SNAP slot: 24 in on D-H, 18 in elsewhere
+- `geodetic_to_enu()` - East, north, up in metres of a WGS84 point from a reference point
+- `normalize_as_of()` - ``as_of`` as 'YYYY-MM-DD HH:MM:SS' (a bare date means the end of that day)
+- `live_links()` - Connections that are live, as ``{source part: target part}``
+- `resolve_reference()` - Turn an east/north/up reference into (label, (lat, lon, height))
+- `build_input_table()` - Everything known about every analog chain of an array
 
 ### array
 
@@ -165,6 +217,7 @@ Example
 - `sync_database()` - Download database from GitHub Releases
 - `has_coordinates()` - Check if this antenna has geographic coordinates
 - `get_snap_ports()` - Get SNAP port assignments by tracing assembly chains
+- `get_cable_lengths()` - Cables of this antenna's analog chain and their lengths
 - `format_chain_status()` - Format assembly chain status for display
 - `grid_code()` - Get the grid code string (e
 - `row_offset()` - Get signed row offset (-999 to +999)
@@ -179,6 +232,45 @@ Example
 **Classes:**
 - `AntennaPosition` - Complete antenna position information including coordinates and SNAP mapping
 - `AntennaArray` - Collection of antenna positions with baseline computation capabilities
+
+### cables
+
+Cable lengths along the analog chain.
+
+Every analog chain runs antenna -> LNA -> short coax -> long coax ->
+backboard -> jumper cable -> SNAP input. The three cables have lengths that
+are fixed by where the chain sits on the grid, so they are worked out here
+by rule rather than stored per cable:
+
+* **Short coax (CXS)**: set by the east position on the plank.
+  E01 1 m, E02 1.25 m, E03 1.75 m, E04 2.25 m, E05 2.75 m, E06 3.25 m.
+  (The site drawing labels these positions E00-E05; CAsMan numbers them
+  E01-E06, one higher.)
+* **Long coax (CXL)**: set by the plank, the same north and south of the
+  center: 5.5 m on C00 rising to 17.6 m on N21 / S21 (see
+  :data:`LONG_COAX_LENGTH_M`).
+* **Jumper cable**: 24 inches on SNAP slots D-H, 18 inches on the others
+  (see :mod:`casman.assembly.jumper`).
+
+Both polarizations of a position use the same lengths.
+
+Coax cables are numbered along the grid (cable 1 is the first east position
+of the northernmost plank), so a coax part number gives its length on its
+own: :func:`coax_length_m`.
+
+``database/coax_lengths.csv`` is a human-readable record of the same rule.
+
+**Functions:**
+- `short_coax_length_m()` - Length of the short coax at an east column (1-6), in metres
+- `long_coax_length_m()` - Length of the long coax on a plank, in metres
+- `cable_number_for_grid_code()` - Number of the coax cables at a grid position (1 at the first east
+position of the northernmost plank, counting along the grid)
+- `grid_code_for_cable_number()` - Grid position that coax cable ``number`` belongs to
+- `coax_length_m()` - Length in metres of a coax cable from its part number
+- `cable_lengths_for_position()` - Cables of the analog chain at a grid position, with their lengths
+- `get_chain_cable_lengths()` - Cable lengths for every analog chain: one row per antenna polarization
+- `format_chain_cable_lengths()` - The table from :func:`get_chain_cable_lengths` as text, ready to print
+- `print_chain_cable_lengths()` - Print the cable lengths of every analog chain
 
 ## Sync Module Details
 
@@ -733,7 +825,7 @@ None
 
 **Signature:** `get_array_index_map(array_name: str) -> 'KernelIndexArray'`
 
-Get complete kernel index mapping with antenna and SNAP port information. This function creates 2D arrays mapping kernel indices to grid coordinates, antenna part numbers, and SNAP port assignments. Arrays are sized according to the array configuration: (north_rows + south_rows + 1) × east_columns.
+Get complete kernel index mapping with antenna and SNAP port information. Arrays are sized according to the array configuration: (north_rows + south_rows + 1) x east_columns, 43 x 6 for the core.
 
 **Parameters:**
 
@@ -741,19 +833,41 @@ array_name : str, optional
 Name of array in config (default: 'core')
 db_dir : str, optional
 Custom database directory for testing
+as_of : str or datetime, optional
+Build the map from the connections live at this time
+('YYYY-MM-DD' or 'YYYY-MM-DD HH:MM:SS') instead of now. Antenna
+positions keep no history: positions assigned later are left out,
+but an antenna that was since replaced is not known.
 
 **Returns:**
 
 KernelIndexArray
-Object containing 2D numpy arrays:
+Grid arrays (one value per position; SNAP values are those of P1):
 - kernel_indices: int array, -1 for unmapped positions
-- grid_codes: str array, empty string for invalid positions
+- grid_codes: str array
 - antenna_numbers: str array, empty string for unassigned positions
-- snap_ports: object array of tuples (chassis, slot, port), None for unassigned
-- snap_board_info: object array of dicts with SNAP board configuration
-(ip_address, mac_address, serial_number, feng_id, packet_index, adc_input)
-- coordinates: 3D float array of shape (n_rows, n_cols, 3) containing
-[latitude, longitude, height] for all grid positions
+- snap_ports: tuples (chassis, slot, port) of the P1 chain, or None
+- snap_board_info: dicts (ip_address, mac_address, serial_number,
+feng_id, packet_index, adc_input) of the P1 chain, or None
+- packet_indices: P1 packet index, -1 if not connected
+- full_signal_chains: True where the P1 chain reaches a SNAP board
+- coordinates: (n_rows, n_cols, 3) latitude, longitude, height
+Per-polarization arrays, last axis 0 = P1, 1 = P2. A position has
+one kernel index and two chains with different packet indices:
+- packet_index: (n_rows, n_cols, 2), -1 if not connected
+- snap_port: (chassis, slot, adc) tuples or None
+- chain: the scanned parts, antenna first
+- chain_complete: True where the chain reaches a SNAP input
+- standard_cabling: False where the chain is on an input other
+than the one its position is wired for
+- cable_length_m, cable_delay_ns: (n_rows, n_cols, 2, 3), the
+three cable sections in the order (short coax, long coax, jumper)
+- lna_to_backboard_delay_ns: short coax + long coax
+- backboard_to_snap_delay_ns: the jumper
+- enu: (n_rows, n_cols, 3) east, north, up in metres from
+``enu_reference`` (NaN where a position has no coordinates)
+Also ``as_of``, ``last_event_time`` (latest scan included),
+``get_by_packet_index()``, ``to_input_table()`` and ``save(path)``.
 
 **Examples:**
 
@@ -763,16 +877,48 @@ Object containing 2D numpy arrays:
 (43, 6)
 >>> kernel_data.kernel_indices[0, 0]  # CN021E01
 0
->>> kernel_data.grid_codes[0, 0]
-'CN021E01'
->>> info = kernel_data.get_by_kernel_index(0)
->>> info['grid_code']
-'CN021E01'
->>> info['snap_board_info']['ip_address']
-'192.168.1.1'
->>> info['snap_board_info']['packet_index']
-5
+>>> kernel_data.packet_index[0, 0]    # its P1 and P2 chains
+array([0, 1], dtype=int32)
+>>> kernel_data.cable_delay_ns[0, 0, 0]  # P1: short coax, long coax, jumper
+array([ 5.054, 73.384,  2.194])
+>>> kernel_data.get_by_packet_index(1)['polarization']
+'P2'
 ```
+
+---
+
+### get_by_packet_index
+
+**Signature:** `get_by_packet_index(packet_index: int) -> Optional[dict]`
+
+Everything about the analog chain that feeds a packet index.
+
+**Returns:**
+
+dict with the position (``grid_code``, ``kernel_index``, ``ns``,
+``ew``, ``antenna_number``, ``latitude``, ``longitude``, ``height``,
+``enu``) and the chain (``polarization``, ``packet_index``,
+``snap_port``, ``snap_board_info``, ``chain``, ``chain_complete``,
+``standard_cabling``, ``cable_part``, ``cable_type``,
+``cable_length_m``, ``cable_delay_ns``,
+``lna_to_backboard_delay_ns``, ``backboard_to_snap_delay_ns``).
+The three cable values are (short coax, long coax, jumper).
+
+---
+
+### to_input_table
+
+**Signature:** `to_input_table() -> list`
+
+One flat dict per analog chain, in grid order (P1 before P2). Every grid position is included, also those with no antenna or no scanned chain (``packet_index`` is then None). The three cables are spread into ``short_coax_*``, ``long_coax_*`` and ``jumper_*`` columns, so the table can be written straight to a file.
+
+---
+
+### save
+
+**Signature:** `save(path: str) -> str`
+
+Write the per-chain table to a file and return the path. ``.json`` writes the table together with what it was built from (``as_of``, time of the last scan included, east/north/up
 
 ---
 
@@ -848,6 +994,14 @@ tuple of (fig, ax) if show=False, None otherwise
 
 ---
 
+### number
+
+**Signature:** `number(value)`
+
+No docstring available.
+
+---
+
 ## Classes
 
 ### KernelIndexArray
@@ -913,6 +1067,41 @@ full_signal_chains : np.ndarray, optional
 2D boolean array indicating complete signal chains
 coordinates : np.ndarray, optional
 3D array of shape (n_rows, n_cols, 3) containing [lat, lon, height]
+
+---
+
+##### get_by_packet_index
+
+**Signature:** `get_by_packet_index(packet_index: int) -> Optional[dict]`
+
+Everything about the analog chain that feeds a packet index.
+
+**Returns:**
+
+dict with the position (``grid_code``, ``kernel_index``, ``ns``,
+``ew``, ``antenna_number``, ``latitude``, ``longitude``, ``height``,
+``enu``) and the chain (``polarization``, ``packet_index``,
+``snap_port``, ``snap_board_info``, ``chain``, ``chain_complete``,
+``standard_cabling``, ``cable_part``, ``cable_type``,
+``cable_length_m``, ``cable_delay_ns``,
+``lna_to_backboard_delay_ns``, ``backboard_to_snap_delay_ns``).
+The three cable values are (short coax, long coax, jumper).
+
+---
+
+##### to_input_table
+
+**Signature:** `to_input_table() -> list`
+
+One flat dict per analog chain, in grid order (P1 before P2). Every grid position is included, also those with no antenna or no scanned chain (``packet_index`` is then None). The three cables are spread into ``short_coax_*``, ``long_coax_*`` and ``jumper_*`` columns, so the table can be written straight to a file.
+
+---
+
+##### save
+
+**Signature:** `save(path: str) -> str`
+
+Write the per-chain table to a file and return the path. ``.json`` writes the table together with what it was built from (``as_of``, time of the last scan included, east/north/up
 
 ---
 
@@ -995,6 +1184,166 @@ tuple of (fig, ax) if show=False, None otherwise
 ```
 
 ---
+
+---
+
+## Inputs Module Details
+
+
+This is what the other mapping functions in :mod:`casman.antenna` are built
+from. For every grid position and polarization it gives the antenna, the
+scanned chain, the SNAP input and packet index the chain reaches, the three
+cables with their lengths and delays, and the position's coordinates.
+
+Cable delays
+------------
+Each chain has three cable sections, always given in this order::
+
+    (short coax, long coax, jumper)
+
+The short and long coax together run from the LNA to the backboard; the
+jumper runs from the backboard to the SNAP input. A section's delay is its
+length divided by the speed of light times the cable's velocity factor.
+
+Cable types and velocity factors come from ``config.yaml`` and can be
+changed there::
+
+    cables:
+      types:               # which cable each section is made of
+        short_coax: LMR100
+        long_coax: LMR195
+        jumper: RD316
+      velocity_factor:     # fraction of the speed of light
+        LMR100: 0.66
+        LMR195: 0.80
+        RD316: 0.695
+      exceptions:          # individual cables made of something else
+        CXS00105P1: LMR195
+
+The defaults below are the manufacturers' nominal figures.
+
+## Constants
+
+### SPEED_OF_LIGHT_M_S
+
+**Value:** `299792458.0`
+
+### LONG_JUMPER_SLOTS
+
+**Value:** `'DEFGH'`
+
+### SNAP_SLOTS
+
+**Value:** `'ABCDEFGHIJK'`
+
+### PORTS_PER_BOARD
+
+**Value:** `12`
+
+### _WGS84_A
+
+**Value:** `6378137.0`
+
+### _WGS84_E2
+
+**Value:** `0.00669437999014`
+
+## Functions
+
+### cable_type
+
+**Signature:** `cable_type(section: str, part_number: Optional[str]) -> str`
+
+Cable type of a section ('short_coax', 'long_coax' or 'jumper'). ``part_number`` lets an individual cable listed under ``cables.exceptions`` in the config override the default for its section.
+
+---
+
+### velocity_factor
+
+**Signature:** `velocity_factor(cable: str) -> Optional[float]`
+
+Velocity factor of a cable type, from the config or the defaults.
+
+---
+
+### cable_delay_ns
+
+**Signature:** `cable_delay_ns(length_m: Optional[float], cable: str) -> Optional[float]`
+
+Delay in nanoseconds of ``length_m`` metres of a cable type.
+
+---
+
+### jumper_length_m
+
+**Signature:** `jumper_length_m(slot: str) -> float`
+
+Length of the jumper on a SNAP slot: 24 in on D-H, 18 in elsewhere.
+
+---
+
+### geodetic_to_enu
+
+**Signature:** `geodetic_to_enu(lat_deg: float, lon_deg: float, height_m: float, reference: Sequence[float]) -> Tuple[float, float, float]`
+
+East, north, up in metres of a WGS84 point from a reference point. ``reference`` is (latitude, longitude, height) of the origin.
+
+---
+
+### normalize_as_of
+
+**Signature:** `normalize_as_of(as_of) -> Optional[str]`
+
+``as_of`` as 'YYYY-MM-DD HH:MM:SS' (a bare date means the end of that day).
+
+---
+
+### live_links
+
+**Signature:** `live_links(db_dir: Optional[str], as_of) -> Tuple[Dict[str, str], Optional[str]]`
+
+Connections that are live, as ``{source part: target part}``. A pair of parts is connected when its latest event (by time, then by id) says so. With ``as_of``, events after that time are ignored. Also returns the time of the latest event considered.
+
+---
+
+### resolve_reference
+
+**Signature:** `resolve_reference(reference, coordinates: Dict[str, tuple]) -> Optional[Tuple[str, Tuple[float, float, float]]]`
+
+Turn an east/north/up reference into (label, (lat, lon, height)). ``reference`` may be a grid code, a (lat, lon, height) sequence, or None for the configured default (``grid.core.enu_reference``, CC000E01 unless changed). Returns None if a grid code has no coordinates on record.
+
+---
+
+### build_input_table
+
+**Signature:** `build_input_table(array_name: str) -> Tuple[List[dict], dict]`
+
+Everything known about every analog chain of an array.
+
+**Returns:**
+
+polarization, in grid order (north to south, east column 1 upward, P1
+before P2), including positions with no antenna. Keys:
+``grid_code``, ``row``, ``col`` (indices into the grid arrays), ``pol``
+(1 or 2), ``kernel_index`` (None beyond the correlator's inputs),
+``antenna``, ``latitude``, ``longitude``, ``height``, ``enu``
+(east, north, up in metres, or None), ``chain`` (parts as scanned,
+starting at the antenna), ``snap_port`` ((chassis, slot, adc) the chain
+reaches, or None), ``snap_part``, ``packet_index`` (feng_id * 12 + adc,
+or None), ``board`` (serial_number, mac_address, ip_address, feng_id of
+that SNAP board, or None), ``chain_complete``, ``standard_cabling``
+(False when the chain is on a SNAP input other than the one its position
+is wired for), ``rule_snap_part`` (the input the position is wired for),
+``cable_part`` (short coax, long coax part numbers and the jumper's
+printed names), ``cable_type``, ``cable_length_m``, ``cable_delay_ns``
+(each a 3-tuple in SECTIONS order), ``lna_to_backboard_delay_ns`` and
+``backboard_to_snap_delay_ns``.
+``info`` describes the result: ``as_of``, ``last_event_time``,
+``enu_reference`` (label) and ``enu_reference_point``.
+With ``as_of`` the connections are those live at that time. Antenna
+positions keep no history: positions assigned after ``as_of`` are left
+out, but an antenna that stood there earlier and was since replaced is
+not known.
 
 ---
 
@@ -1097,6 +1446,29 @@ Each polarization dict (if connected) contains:
 ...     print(f"P1 connected to {ports['p1']['snap_part']}")
 ... else:
 ...     print("P1 chain not complete")
+```
+
+---
+
+### get_cable_lengths
+
+**Signature:** `get_cable_lengths(polarization: str) -> Optional[dict]`
+
+Cables of this antenna's analog chain and their lengths. The lengths are fixed by the grid position (see :mod:`casman.antenna.cables`), so this needs no database.
+
+**Returns:**
+
+dict or None
+``short_coax`` / ``short_coax_m``, ``long_coax`` / ``long_coax_m``,
+``jumper`` / ``jumper_in`` / ``jumper_m``, ``snap_part`` and
+``total_m`` (metres), or None for an invalid polarization.
+
+**Examples:**
+
+```python
+>>> ant = array.get_antenna_at_position('CN021E03')
+>>> ant.get_cable_lengths('P1')['long_coax_m']
+17.6
 ```
 
 ---
@@ -1410,6 +1782,29 @@ Each polarization dict (if connected) contains:
 
 ---
 
+##### get_cable_lengths
+
+**Signature:** `get_cable_lengths(polarization: str) -> Optional[dict]`
+
+Cables of this antenna's analog chain and their lengths. The lengths are fixed by the grid position (see :mod:`casman.antenna.cables`), so this needs no database.
+
+**Returns:**
+
+dict or None
+``short_coax`` / ``short_coax_m``, ``long_coax`` / ``long_coax_m``,
+``jumper`` / ``jumper_in`` / ``jumper_m``, ``snap_part`` and
+``total_m`` (metres), or None for an invalid polarization.
+
+**Examples:**
+
+```python
+>>> ant = array.get_antenna_at_position('CN021E03')
+>>> ant.get_cable_lengths('P1')['long_coax_m']
+17.6
+```
+
+---
+
 ##### format_chain_status
 
 **Signature:** `format_chain_status(polarization: str) -> str`
@@ -1706,5 +2101,121 @@ Filtered antenna list
 String representation.
 
 ---
+
+---
+
+## Cables Module Details
+
+Every analog chain runs antenna -> LNA -> short coax -> long coax ->
+backboard -> jumper cable -> SNAP input. The three cables have lengths that
+are fixed by where the chain sits on the grid, so they are worked out here
+by rule rather than stored per cable:
+
+* **Short coax (CXS)**: set by the east position on the plank.
+  E01 1 m, E02 1.25 m, E03 1.75 m, E04 2.25 m, E05 2.75 m, E06 3.25 m.
+  (The site drawing labels these positions E00-E05; CAsMan numbers them
+  E01-E06, one higher.)
+* **Long coax (CXL)**: set by the plank, the same north and south of the
+  center: 5.5 m on C00 rising to 17.6 m on N21 / S21 (see
+  :data:`LONG_COAX_LENGTH_M`).
+* **Jumper cable**: 24 inches on SNAP slots D-H, 18 inches on the others
+  (see :mod:`casman.assembly.jumper`).
+
+Both polarizations of a position use the same lengths.
+
+Coax cables are numbered along the grid (cable 1 is the first east position
+of the northernmost plank), so a coax part number gives its length on its
+own: :func:`coax_length_m`.
+
+``database/coax_lengths.csv`` is a human-readable record of the same rule.
+
+## Constants
+
+### INCH_M
+
+**Value:** `0.0254`
+
+## Functions
+
+### short_coax_length_m
+
+**Signature:** `short_coax_length_m(east_col: int) -> Optional[float]`
+
+Length of the short coax at an east column (1-6), in metres.
+
+---
+
+### long_coax_length_m
+
+**Signature:** `long_coax_length_m(plank: int) -> Optional[float]`
+
+Length of the long coax on a plank, in metres. ``plank`` is the plank number north or south of center (N4 and S4 are both 4; C00 is 0). A signed row offset works too.
+
+---
+
+### cable_number_for_grid_code
+
+**Signature:** `cable_number_for_grid_code(grid_code: str) -> Optional[int]`
+
+Number of the coax cables at a grid position (1 at the first east position of the northernmost plank, counting along the grid).
+
+---
+
+### grid_code_for_cable_number
+
+**Signature:** `grid_code_for_cable_number(number: int) -> Optional[str]`
+
+Grid position that coax cable ``number`` belongs to.
+
+---
+
+### coax_length_m
+
+**Signature:** `coax_length_m(part_number: str) -> Optional[float]`
+
+Length in metres of a coax cable from its part number. >>> coax_length_m("CXS00003P1")     # third east position 1.75 >>> coax_length_m("CXL00001P2")     # plank N21 17.6
+
+---
+
+### cable_lengths_for_position
+
+**Signature:** `cable_lengths_for_position(grid_code: str, pol) -> Optional[dict]`
+
+Cables of the analog chain at a grid position, with their lengths. Everything here follows from the position; no database is read.
+
+**Returns:**
+
+{"grid_code": "CN021E03", "pol": 1,
+"short_coax": "CXS00003P1", "short_coax_m": 1.75,
+"long_coax": "CXL00003P1", "long_coax_m": 17.6,
+"jumper": "N21,3A -> A5", "jumper_in": 18, "jumper_m": 0.457,
+"snap_part": "SNAP1A04",
+"total_m": 19.807}
+The jumper entries are None where no SNAP input is wired (and the total
+then covers the two coax cables only).
+
+---
+
+### get_chain_cable_lengths
+
+**Signature:** `get_chain_cable_lengths(array_id: Optional[str]) -> List[dict]`
+
+Cable lengths for every analog chain: one row per antenna polarization. Reads the local databases (it does not contact GitHub). Rows are in grid order, north to south, P1 before P2. Each row is the dict from :func:`cable_lengths_for_position` plus what is recorded for that chain:: "antenna": "ANT00292",          # antenna assigned to the position "chain": ["ANT00292P1", "LNA00304P1", "CXS00003P1", ...],  # as scanned "short_coax_scanned": True,     # the expected short coax is in the chain "long_coax_scanned": True, "complete": True,               # the chain reaches its SNAP input The lengths come from the position, so they are filled in even where a cable has not been scanned yet.
+
+---
+
+### format_chain_cable_lengths
+
+**Signature:** `format_chain_cable_lengths(rows: Optional[List[dict]]) -> str`
+
+The table from :func:`get_chain_cable_lengths` as text, ready to print. A ``*`` after a cable means it is expected at that position but is not in the scanned chain.
+
+---
+
+### print_chain_cable_lengths
+
+**Signature:** `print_chain_cable_lengths() -> None`
+
+Print the cable lengths of every analog chain.
 
 ---

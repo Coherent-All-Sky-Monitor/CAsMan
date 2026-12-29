@@ -67,7 +67,9 @@ Provides database sync using GitHub Releases:
 - `download_databases()` - Download databases from GitHub Releases
 - `get_last_check_time()` - Get the timestamp of the last sync check
 - `create_release()` - Create a new GitHub Release with database snapshots
+- `is_kept()` - True if a GitHub release is marked to be kept for good
 - `cleanup_old_releases()` - Delete old database snapshot releases, keeping only the most recent ones
+- `rows()` - No docstring available
 
 **Classes:**
 - `DatabaseSnapshot` - Metadata for a database snapshot on GitHub Releases
@@ -125,6 +127,8 @@ The snap_boards table schema:
     - mac_address: MAC address (unique)
     - ip_address: IP address (unique)
     - feng_id: F-engine ID (0-43, unique)
+    - swp: Network switch port the board is plugged into (the N in "swpN");
+      optional, unique when set
     - notes: Optional field notes
     - date_added: ISO timestamp when record was added
     - date_modified: ISO timestamp when record was last modified
@@ -140,6 +144,39 @@ Uniqueness constraints ensure:
 - `load_snap_boards_from_csv()` - Load SNAP board configurations from CSV file into database
 - `get_snap_board_info()` - Get SNAP board information for a specific chassis and slot
 - `get_all_snap_boards()` - Get all SNAP board configurations
+
+### actor
+
+Who is making a change.
+
+Every scan (connect / disconnect event) and every part note records the
+person who made it, in ``assembly.scanned_by`` and ``part_notes.author``.
+
+CAsMan has no user accounts. On the server it sits behind Cloudflare
+Access, which has already signed the person in and tells the application
+who they are on every request: in the ``Cf-Access-Authenticated-User-Email``
+header, or inside the ``Cf-Access-Jwt-Assertion`` token. CAsMan reads that.
+From the command line it uses the operating-system user name.
+
+The name stored is short: the part of the email before the ``@`` unless
+``config.yaml`` maps the email to a name::
+
+    users:
+      someone@example.org: Someone
+
+Database snapshots are published on GitHub, so full email addresses are
+deliberately not stored.
+
+The name for the work in progress is held here and picked up by the
+functions that write to the database, so they do not each need a "who"
+argument.
+
+**Functions:**
+- `set_actor()` - Set who is making changes from here on (None for unknown)
+- `get_actor()` - Who is making changes now, or None if not known
+- `display_name()` - Short name stored for an email address (config ``users``, else the part before '@')
+- `actor_from_headers()` - The signed-in person's short name from a web request's headers, or None
+- `command_line_actor()` - Name recorded for changes made from the command line: ``cli:<os user>``
 
 ## Antenna_Positions Module Details
 
@@ -414,6 +451,12 @@ Provides database sync using GitHub Releases:
 - Fallback to stale local copy on failure
 - No authentication required for public repos
 
+## Constants
+
+### KEEP_MARKER
+
+**Value:** `'[keep]'`
+
 ## Functions
 
 ### get_github_sync_manager
@@ -462,11 +505,11 @@ DatabaseSnapshot if found, None otherwise
 
 **Signature:** `download_databases(snapshot: Optional[DatabaseSnapshot], force: bool) -> bool`
 
-Download databases from GitHub Releases.
+Download databases from GitHub Releases. Every file is downloaded and checked first; the local databases are replaced only if all of them are good, so a failed download never leaves one new file beside one old file. A local database that holds records the snapshot does not have (scans, notes, positions or parts made here since the snapshot) is never replaced unless ``force`` is given. ``self.last_refusal`` then says what would have been lost. Push first, then pull.
 
 **Returns:**
 
-True if download successful, False otherwise
+True if the local databases now match the snapshot, False otherwise
 
 ---
 
@@ -490,15 +533,33 @@ Release tag name if successful, None otherwise
 
 ---
 
+### is_kept
+
+*@classmethod*
+
+**Signature:** `is_kept(cls, release: dict) -> bool`
+
+True if a GitHub release is marked to be kept for good.
+
+---
+
 ### cleanup_old_releases
 
 **Signature:** `cleanup_old_releases(keep_count: int) -> int`
 
-Delete old database snapshot releases, keeping only the most recent ones.
+Delete old database snapshot releases, keeping only the most recent ones. A snapshot marked ``[keep]`` (put that text in the release's title or description on GitHub) is never deleted, however old, and does not count toward ``keep_count``.
 
 **Returns:**
 
 Number of releases deleted
+
+---
+
+### rows
+
+**Signature:** `rows(path: Path, table: str, columns: str) -> Optional[set]`
+
+No docstring available.
 
 ---
 
@@ -566,11 +627,11 @@ DatabaseSnapshot if found, None otherwise
 
 **Signature:** `download_databases(snapshot: Optional[DatabaseSnapshot], force: bool) -> bool`
 
-Download databases from GitHub Releases.
+Download databases from GitHub Releases. Every file is downloaded and checked first; the local databases are replaced only if all of them are good, so a failed download never leaves one new file beside one old file. A local database that holds records the snapshot does not have (scans, notes, positions or parts made here since the snapshot) is never replaced unless ``force`` is given. ``self.last_refusal`` then says what would have been lost. Push first, then pull.
 
 **Returns:**
 
-True if download successful, False otherwise
+True if the local databases now match the snapshot, False otherwise
 
 ---
 
@@ -594,11 +655,21 @@ Release tag name if successful, None otherwise
 
 ---
 
+##### is_kept
+
+*@classmethod*
+
+**Signature:** `is_kept(cls, release: dict) -> bool`
+
+True if a GitHub release is marked to be kept for good.
+
+---
+
 ##### cleanup_old_releases
 
 **Signature:** `cleanup_old_releases(keep_count: int) -> int`
 
-Delete old database snapshot releases, keeping only the most recent ones.
+Delete old database snapshot releases, keeping only the most recent ones. A snapshot marked ``[keep]`` (put that text in the release's title or description on GitHub) is never deleted, however old, and does not count toward ``keep_count``.
 
 **Returns:**
 
@@ -683,7 +754,7 @@ None
 
 **Signature:** `ensure_schema_migrations(db_dir: Optional[str]) -> None`
 
-Ensure all required schema updates and migrations are applied. This function should be called on application startup to handle any schema migrations needed for new features. It ensures backward compatibility by adding missing tables/columns to existing databases without data loss. Migrations applied: - Adds part_notes table if it doesn't exist (for notes feature)
+Ensure all required schema updates and migrations are applied. This function should be called on application startup to handle any schema migrations needed for new features. It ensures backward compatibility by adding missing tables/columns to existing databases without data loss. Migrations applied: - Adds part_notes table if it doesn't exist (for notes feature) - Adds the snap_boards.swp column (switch port) if it doesn't exist - Adds part_notes.author (who wrote each note) if it doesn't exist
 
 **Parameters:**
 
@@ -768,7 +839,7 @@ True if note was added successfully, False otherwise.
 
 ### get_part_notes
 
-**Signature:** `get_part_notes(part_number: str, db_dir: Optional[str]) -> List[Tuple[str, str]]`
+**Signature:** `get_part_notes(part_number: str, db_dir: Optional[str], with_author: bool) -> List[Tuple[str, ...]]`
 
 Get all notes for a part from the parts database.
 
@@ -783,6 +854,8 @@ Custom database directory. If not provided, uses the project root's database dir
 
 List[Tuple[str, str]]
 List of (note, timestamp) tuples, ordered by timestamp (newest first).
+With ``with_author`` each tuple is (note, timestamp, author), where
+author is None for notes written before authors were recorded.
 
 ---
 
@@ -797,7 +870,7 @@ Supports both local project databases and synced XDG user databases.
 
 **Signature:** `get_database_path(db_name: str, db_dir: Optional[str]) -> str`
 
-Get the full path to a database file. Path resolution order: 1. Explicit db_dir parameter (for tests/custom setups) 2. Environment variables (CASMAN_PARTS_DB, CASMAN_ASSEMBLED_DB) 3. config.yaml settings (CASMAN_PARTS_DB, CASMAN_ASSEMBLED_DB) 4. XDG user data directory (~/.local/share/casman/databases/) - preferred for casman.antenna 5. Project root database directory (only for full CAsMan project with setup.py)
+Get the full path to a database file. Path resolution order: 1. Explicit db_dir parameter (for tests/custom setups) 2. Environment variables (CASMAN_PARTS_DB, CASMAN_ASSEMBLED_DB) 3. config.yaml settings (CASMAN_PARTS_DB, CASMAN_ASSEMBLED_DB) 4. XDG user data directory (~/.local/share/casman/databases/) - preferred for casman.antenna 5. Project root database directory (a full CAsMan checkout: pyproject.toml, a casman/ package and the database file)
 
 **Parameters:**
 
@@ -826,6 +899,8 @@ The snap_boards table schema:
     - mac_address: MAC address (unique)
     - ip_address: IP address (unique)
     - feng_id: F-engine ID (0-43, unique)
+    - swp: Network switch port the board is plugged into (the N in "swpN");
+      optional, unique when set
     - notes: Optional field notes
     - date_added: ISO timestamp when record was added
     - date_modified: ISO timestamp when record was last modified
@@ -860,7 +935,7 @@ If database operations fail.
 
 **Signature:** `load_snap_boards_from_csv(csv_path: Optional[str]) -> Dict[str, int]`
 
-Load SNAP board configurations from CSV file into database. CSV format: chassis, slot, sn, mac, ip, feng_id, notes
+Load SNAP board configurations from CSV file into database. CSV format: chassis, slot, sn, mac, ip, feng_id, swp, notes ``swp`` is the network switch port the board is plugged into, written as a number ("12") or with its prefix ("swp12"). The column is optional and may be left blank for boards whose port is not known yet.
 
 **Parameters:**
 
@@ -919,6 +994,83 @@ Custom database directory
 **Returns:**
 
 list
-List of dicts with keys: chassis, slot, serial_number, mac_address, ip_address
+List of dicts with keys: chassis, slot, serial_number, mac_address,
+ip_address, feng_id, notes, swp (switch port number, or None)
+
+---
+
+## Actor Module Details
+
+Every scan (connect / disconnect event) and every part note records the
+person who made it, in ``assembly.scanned_by`` and ``part_notes.author``.
+
+CAsMan has no user accounts. On the server it sits behind Cloudflare
+Access, which has already signed the person in and tells the application
+who they are on every request: in the ``Cf-Access-Authenticated-User-Email``
+header, or inside the ``Cf-Access-Jwt-Assertion`` token. CAsMan reads that.
+From the command line it uses the operating-system user name.
+
+The name stored is short: the part of the email before the ``@`` unless
+``config.yaml`` maps the email to a name::
+
+    users:
+      someone@example.org: Someone
+
+Database snapshots are published on GitHub, so full email addresses are
+deliberately not stored.
+
+The name for the work in progress is held here and picked up by the
+functions that write to the database, so they do not each need a "who"
+argument.
+
+## Constants
+
+### EMAIL_HEADER
+
+**Value:** `'Cf-Access-Authenticated-User-Email'`
+
+### JWT_HEADER
+
+**Value:** `'Cf-Access-Jwt-Assertion'`
+
+## Functions
+
+### set_actor
+
+**Signature:** `set_actor(name: Optional[str]) -> None`
+
+Set who is making changes from here on (None for unknown).
+
+---
+
+### get_actor
+
+**Signature:** `get_actor() -> Optional[str]`
+
+Who is making changes now, or None if not known.
+
+---
+
+### display_name
+
+**Signature:** `display_name(email: Optional[str]) -> Optional[str]`
+
+Short name stored for an email address (config ``users``, else the part before '@').
+
+---
+
+### actor_from_headers
+
+**Signature:** `actor_from_headers(headers: Mapping[str, str]) -> Optional[str]`
+
+The signed-in person's short name from a web request's headers, or None.
+
+---
+
+### command_line_actor
+
+**Signature:** `command_line_actor() -> Optional[str]`
+
+Name recorded for changes made from the command line: ``cli:<os user>``.
 
 ---
