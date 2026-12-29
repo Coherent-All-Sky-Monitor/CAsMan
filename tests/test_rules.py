@@ -156,3 +156,67 @@ class TestServerEnforcesTheRules:
         assert wrong_pol["success"] is False and "Polarization mismatch" in wrong_pol["error"]
         assert wrong_order["success"] is False and "can only connect to LNA" in wrong_order["error"]
         assert self._count(tmp_path) == 0
+
+
+class TestCheckSource:
+    def test_free_part_may_start_a_connection(self, db):
+        assert rules.check_source("ANT00001P1") is None
+
+    def test_unknown_part_and_end_of_chain_are_refused(self, db):
+        assert "not found" in rules.check_source("ANT09999P1")
+        assert "end of the chain" in rules.check_source("SNAP1A00")
+
+    def test_part_that_already_feeds_another_is_refused(self, db):
+        db(("ANT00001P1", "LNA00001P1", "2026-01-01 10:00:00", "connected"))
+        assert "already connected to LNA00001P1" in rules.check_source("ANT00001P1")
+        # being fed by a part does not stop a part from feeding the next one
+        assert rules.check_source("LNA00001P1") is None
+
+
+class TestScannerEndpoints:
+    """The scanner page leaves the rules and the event details to the server."""
+
+    @pytest.fixture
+    def client(self, db):
+        from casman.web.app import create_app
+
+        return create_app().test_client()
+
+    def test_validate_part_applies_the_rules_when_asked(self, db, client):
+        db(("ANT00001P1", "LNA00001P1", "2026-01-01 10:00:00", "connected"))
+        ask = lambda **body: client.post("/scanner/api/validate-part", json=body).get_json()  # noqa: E731
+        assert ask(part_number="ANT00001P1")["success"]                      # plain lookup: no rules
+        assert "already connected" in ask(part_number="ANT00001P1", as_source=True)["error"]
+        assert ask(part_number="ANT00002P1", as_source=True)["success"]
+        assert "Polarization mismatch" in ask(part_number="LNA00001P2", connect_from="ANT00002P1")["error"]
+        assert "can only connect to LNA" in ask(part_number="CXS00001P1", connect_from="ANT00002P1")["error"]
+        assert ask(part_number="LNA00002P1", connect_from="ANT00002P1")["success"]
+
+    def test_disconnect_is_recorded_the_way_the_connection_was(self, db, client, tmp_path):
+        with sqlite3.connect(tmp_path / "assembled_casm.db") as conn:
+            conn.execute(
+                "INSERT INTO assembly (part_number, part_type, polarization, connected_to, connected_to_type, "
+                "connected_polarization, scan_time, connected_scan_time, connection_status) "
+                "VALUES ('BAC00101P1', 'BACBOARD', '1', 'SNAP1A00', 'SNAP', 'N/A', "
+                "'2026-01-01 10:00:00', '2026-01-01 10:00:00', 'connected')"
+            )
+        # asked from the SNAP end, with nothing but the two part numbers
+        reply = client.post(
+            "/scanner/api/record-disconnection", json={"part_number": "SNAP1A00", "connected_to": "BAC00101P1"}
+        ).get_json()
+        assert reply["success"], reply
+        with sqlite3.connect(tmp_path / "assembled_casm.db") as conn:
+            row = conn.execute(
+                "SELECT part_number, part_type, polarization, connected_to, connected_to_type, connection_status "
+                "FROM assembly ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        assert row == ("BAC00101P1", "BACBOARD", "1", "SNAP1A00", "SNAP", "disconnected")
+        assert pairs() == []
+
+    def test_disconnect_of_parts_that_are_not_connected_writes_nothing(self, db, client, tmp_path):
+        reply = client.post(
+            "/scanner/api/record-disconnection", json={"part_number": "ANT00001P1", "connected_to": "LNA00001P1"}
+        ).get_json()
+        assert not reply["success"] and "not connected" in reply["error"]
+        with sqlite3.connect(tmp_path / "assembled_casm.db") as conn:
+            assert conn.execute("SELECT COUNT(*) FROM assembly").fetchone()[0] == 0

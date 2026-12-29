@@ -131,6 +131,31 @@ def snap_input_polarization(snap_part: str) -> Optional[int]:
     return int(match.group(3)) % 2 + 1 if match else None
 
 
+def check_source(source: str, db_dir: Optional[str] = None) -> Optional[str]:
+    """Why ``source`` may not start a new connection, or None if it may.
+
+    The part has to exist, has to have a next part type in the chain, and
+    must not already feed another part. :func:`check_connection` covers
+    the same ground once the second part is known; this is the early
+    answer after the first scan.
+    """
+    source = str(source).strip()
+    if not source:
+        return "Part number is required"
+    info = part_details(source, db_dir)
+    if info is None:
+        return f"Part {source} not found in database"
+    order = chain_order()
+    if info[0] not in order:
+        return f"Invalid part type in connection: {info[0]}"
+    if order.index(info[0]) + 1 >= len(order):
+        return f"{source} is the end of the chain; nothing is connected from it"
+    for link in live_connections((source,), db_dir=db_dir):
+        if link["part_number"] == source:
+            return f"{source} is already connected to {link['connected_to']}. Disconnect it first."
+    return None
+
+
 def check_connection(source: str, target: str, db_dir: Optional[str] = None) -> Optional[str]:
     """Why ``source -> target`` may not be recorded, or None if it may.
 
@@ -195,5 +220,6 @@ __all__ = [
     "live_connections",
     "part_details",
     "snap_input_polarization",
+    "check_source",
     "check_connection",
 ]

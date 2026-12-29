@@ -91,6 +91,8 @@ exclude = ["tests*"]
 casman = [
     "templates/*.html",
     "static/fonts/*",
+    "static/scanner/*",
+    "templates/*/*.html",
 ]
 
 [tool.black]

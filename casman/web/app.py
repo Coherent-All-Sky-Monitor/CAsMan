@@ -74,6 +74,18 @@ def create_app(enable_scanner: bool = True, enable_visualization: bool = True) -
         app.register_blueprint(visualize_bp)
         app.jinja_env.globals.update(format_display_data=format_display_data)
 
+    # Static files are requested as name?v=<number>; the number changes when
+    # the file does, so a browser never keeps running an old script or style.
+    static_root = app.static_folder
+
+    def asset_version(name: str) -> int:
+        try:
+            return int(os.path.getmtime(os.path.join(static_root, name)))
+        except OSError:
+            return 0
+
+    app.jinja_env.globals["asset_version"] = asset_version
+
     # Make version available to all templates
     @app.context_processor
     def inject_version():

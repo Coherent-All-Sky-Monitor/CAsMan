@@ -1,0 +1,599 @@
+/* Styles for the scanner page (casman/templates/scanner/scanner.html). */
+
+@font-face {
+    font-family: 'National Park';
+    src: url('/visualize/static/fonts/NationalPark-Regular.woff') format('woff');
+    font-weight: normal;
+    font-style: normal;
+}
+@font-face {
+    font-family: 'National Park Bold';
+    src: url('/visualize/static/fonts/NationalPark-Bold.woff') format('woff');
+    font-weight: bold;
+    font-style: normal;
+}
+@font-face {
+    font-family: 'National Park ExtraBold';
+    src: url('/visualize/static/fonts/NationalPark-ExtraBold.woff') format('woff');
+    font-weight: 900;
+    font-style: normal;
+}
+
+body {
+    font-family: 'National Park', sans-serif;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 20px;
+    transition: background-color 0.3s, color 0.3s;
+}
+
+/* Dark mode styles */
+body.dark-mode {
+    background: #000;
+    color: #fff;
+}
+
+body.dark-mode button {
+    border-color: #fff;
+    background: #000;
+    color: #fff;
+}
+
+body.dark-mode button:hover {
+    background: #fff;
+    color: #000;
+}
+
+body.dark-mode .button-selected {
+    background: #fff !important;
+    color: #000 !important;
+}
+
+body.dark-mode input,
+body.dark-mode select {
+    border-color: #fff;
+    background: #000;
+    color: #fff;
+}
+
+body.dark-mode .section {
+    border-color: #fff;
+}
+
+body.dark-mode .status-message {
+    border-color: #fff;
+}
+
+body.dark-mode .status-success {
+    border-color: #0f0;
+    color: #0f0;
+}
+
+body.dark-mode .status-error {
+    border-color: #f00;
+    color: #f00;
+}
+
+body.dark-mode .status-info {
+    border-color: #0ff;
+    color: #0ff;
+}
+
+/* History Table Styles */
+.history-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+}
+
+.history-table thead tr {
+    background-color: #f0f0f0;
+    border-bottom: 2px solid #333;
+}
+
+body.dark-mode .history-table thead tr {
+    background-color: #222;
+    border-bottom: 2px solid #fff;
+}
+
+.history-table th,
+.history-table td {
+    padding: 10px;
+    border: 1px solid #ddd;
+}
+
+body.dark-mode .history-table th,
+body.dark-mode .history-table td {
+    border: 1px solid #555;
+}
+
+.history-table tbody tr {
+    transition: background-color 0.2s;
+}
+
+.history-table tbody tr:hover {
+    background-color: #f5f5f5;
+}
+
+body.dark-mode .history-table tbody tr:hover {
+    background-color: #333;
+}
+
+.history-row-connected {
+    background-color: #e8f5e9;
+}
+
+body.dark-mode .history-row-connected {
+    background-color: #1b5e20;
+}
+
+.history-row-disconnected {
+    background-color: #ffebee;
+}
+
+body.dark-mode .history-row-disconnected {
+    background-color: #5e1920;
+}
+
+/* History Notes Styles */
+.history-notes-container {
+    background-color: #f9f9f9;
+    border: 1px solid #ddd;
+    border-radius: 5px;
+    padding: 10px;
+    margin-top: 20px;
+}
+
+body.dark-mode .history-notes-container {
+    background-color: #1a1a1a;
+    border: 1px solid #555;
+}
+
+.history-note-item {
+    margin-bottom: 10px;
+    padding: 10px;
+    background-color: white;
+    border-left: 4px solid #2196F3;
+    border-radius: 3px;
+}
+
+body.dark-mode .history-note-item {
+    background-color: #222;
+    border-left: 4px solid #64B5F6;
+}
+
+.history-note-timestamp {
+    font-size: 12px;
+    color: #666;
+    margin-bottom: 5px;
+}
+
+body.dark-mode .history-note-timestamp {
+    color: #aaa;
+}
+
+.history-note-text {
+    font-size: 14px;
+    color: #333;
+    word-wrap: break-word;
+}
+
+body.dark-mode .history-note-text {
+    color: #ddd;
+}
+
+.history-section-title {
+    color: #333;
+    margin: 15px 0 10px 0;
+}
+
+body.dark-mode .history-section-title {
+    color: #ddd;
+}
+
+.history-no-data {
+    color: #666;
+}
+
+body.dark-mode .history-no-data {
+    color: #aaa;
+}
+
+/* Preview/Display Boxes */
+.preview-box {
+    margin: 15px 0;
+    padding: 10px;
+    background-color: #f0f0f0;
+    border-radius: 5px;
+    border: 1px solid #ddd;
+}
+
+body.dark-mode .preview-box {
+    background-color: #222;
+    border: 1px solid #555;
+    color: #ddd;
+}
+
+/* Standard Button Styles */
+.btn {
+    padding: 12px 20px;
+    font-size: 14px;
+    font-weight: bold;
+    cursor: pointer;
+    border: 2px solid;
+    border-radius: 8px;
+    transition: all 0.2s;
+    font-family: 'National Park', sans-serif;
+}
+
+.btn-primary {
+    border-color: #0066cc;
+    background: #0066cc;
+    color: white;
+}
+
+.btn-primary:hover {
+    background: #0052a3;
+    border-color: #0052a3;
+}
+
+.btn-secondary {
+    border-color: #666;
+    background: #f0f0f0;
+    color: #333;
+}
+
+.btn-secondary:hover {
+    background: #e0e0e0;
+    border-color: #333;
+}
+
+body.dark-mode .btn-secondary {
+    border-color: #aaa;
+    background: #333;
+    color: #ddd;
+}
+
+body.dark-mode .btn-secondary:hover {
+    background: #444;
+    border-color: #ddd;
+}
+
+.btn-secondary.btn-lg {
+    margin-top: 10px;
+}
+
+/* Standalone secondary buttons in input sections */
+.input-section .btn-secondary {
+    width: 100%;
+    margin-top: 10px;
+    box-sizing: border-box;
+}
+
+.btn-lg {
+    padding: 15px 25px;
+    font-size: 16px;
+    min-height: 50px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    margin-top: 10px;
+    box-sizing: border-box;
+}
+
+
+body.dark-mode .part-display {
+    border-color: #fff;
+    background-color: #111;
+}
+
+body.dark-mode .connection-item {
+    border-color: #fff;
+}
+
+body.dark-mode .connection-item:hover {
+    background-color: #222;
+}
+
+/* Toolbar */
+.toolbar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 1000;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 15px 20px;
+    background: inherit;
+    border-bottom: 2px solid;
+    backdrop-filter: blur(10px);
+}
+
+body.dark-mode .toolbar {
+    border-bottom-color: #fff;
+    background: rgba(0, 0, 0, 0.9);
+}
+
+body:not(.dark-mode) .toolbar {
+    border-bottom-color: #000;
+    background: rgba(255, 255, 255, 0.9);
+}
+
+.toolbar-spacer {
+    height: 70px;
+}
+
+/* Home button */
+.home-button {
+    padding: 10px 15px;
+    cursor: pointer;
+    border: 2px solid;
+    border-radius: 8px;
+    background: transparent;
+    text-decoration: none;
+    color: inherit;
+    font-size: 14px;
+    transition: all 0.2s;
+}
+
+.home-button:hover {
+    background: #333;
+    color: #fff;
+}
+
+body.dark-mode .home-button:hover {
+    background: #fff;
+    color: #000;
+}
+
+/* Theme toggle button */
+.theme-toggle {
+    padding: 10px;
+    cursor: pointer;
+    border: none;
+    background: transparent;
+    font-size: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.theme-toggle .sun {
+    display: none;
+}
+
+.theme-toggle .moon {
+    display: inline;
+}
+
+body.dark-mode .theme-toggle .sun {
+    display: inline;
+}
+
+body.dark-mode .theme-toggle .moon {
+    display: none;
+}
+
+.hidden {
+    display: none !important;
+}
+
+.section {
+    margin: 20px 0;
+    padding: 20px;
+    border: 2px solid;
+    border-radius: 12px;
+}
+
+.button-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px;
+    margin: 15px 0;
+}
+
+.button-grid button {
+    padding: 15px;
+    font-size: 16px;
+    cursor: pointer;
+    border-radius: 8px;
+}
+
+/* Touch-friendly button styles for SNAP selection grids */
+#chassis-buttons button,
+#slot-buttons button,
+#slot-selection > div > div button,
+#port-buttons button {
+    min-height: 60px;
+    padding: 15px 20px;
+    font-size: 20px;
+    font-weight: bold;
+    cursor: pointer;
+    border: 2px solid #333;
+    border-radius: 8px;
+    transition: all 0.2s;
+}
+
+#chassis-buttons button:hover,
+#slot-buttons button:hover,
+#slot-selection > div > div button:hover,
+#port-buttons button:hover {
+    transform: scale(1.05);
+    box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+}
+
+#chassis-buttons button:active,
+#slot-buttons button:active,
+#slot-selection > div > div button:active,
+#port-buttons button:active {
+    transform: scale(0.98);
+}
+
+.connection-list {
+    margin: 15px 0;
+}
+
+.connection-item {
+    padding: 15px;
+    margin: 10px 0;
+    border: 2px solid;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.connection-item:hover {
+    background-color: #f0f0f0;
+}
+
+.button-selected {
+    background-color: #333 !important;
+    color: #fff !important;
+    font-weight: bold;
+}
+
+.status-message {
+    padding: 15px;
+    margin: 15px 0;
+    border: 2px solid;
+    border-radius: 8px;
+    font-weight: bold;
+}
+
+.status-success {
+    border-color: green;
+    color: green;
+}
+
+.status-error {
+    border-color: red;
+    color: red;
+}
+
+.status-info {
+    border-color: blue;
+    color: blue;
+}
+
+.input-group {
+    margin: 15px 0;
+}
+
+.input-group label {
+    display: block;
+    margin-bottom: 5px;
+    font-weight: bold;
+}
+
+.input-group input,
+.input-group select {
+    width: 100%;
+    box-sizing: border-box; /* Prevent overflow beyond section padding/border */
+    padding: 10px;
+    font-size: 16px;
+    font-family: 'National Park', sans-serif;
+    border: 2px solid;
+    border-radius: 8px;
+}
+
+.part-display {
+    padding: 15px;
+    margin: 10px 0;
+    border: 2px solid;
+    border-radius: 10px;
+    background-color: #f9f9f9;
+}
+
+.part-display h3 {
+    margin-top: 0;
+}
+
+.nav-buttons {
+    display: flex;
+    gap: 10px;
+    margin: 20px 0;
+}
+
+.nav-buttons button {
+    flex: 1;
+    padding: 15px;
+    font-size: 16px;
+    border-radius: 8px;
+}
+
+/* Submit button styles */
+.submit-button {
+    min-height: 60px;
+    padding: 18px 30px;
+    font-size: 20px;
+    font-weight: bold;
+    border: 3px solid #333;
+    background: #fff;
+    color: #333;
+    transition: all 0.3s;
+}
+
+body.dark-mode .submit-button {
+    border-color: #fff;
+    background: #000;
+    color: #fff;
+}
+
+.submit-button.button-ready {
+    background: #28a745;
+    color: #fff;
+    border-color: #28a745;
+    box-shadow: 0 0 20px rgba(40, 167, 69, 0.5);
+}
+
+body.dark-mode .submit-button.button-ready {
+    background: #28a745;
+    color: #fff;
+    border-color: #28a745;
+    box-shadow: 0 0 20px rgba(40, 167, 69, 0.7);
+}
+
+.submit-button.button-ready:hover {
+    background: #218838;
+    border-color: #218838;
+    transform: scale(1.02);
+}
+
+/* Guide Section Styles */
+.guide-section {
+    margin: 20px 0;
+    background-color: #f5f5f5;
+    border-radius: 8px;
+    padding: 15px;
+}
+
+body.dark-mode .guide-section {
+    background-color: #1a1a1a;
+}
+
+body.dark-mode .guide-section h2 {
+    color: #64B5F6;
+}
+
+body.dark-mode .guide-section h3 {
+    color: #64B5F6;
+}
+
+body.dark-mode .guide-section p {
+    color: #ddd;
+}
+
+body.dark-mode .guide-section li {
+    color: #ddd;
+}
+
+.version-footer {
+    text-align: center;
+    margin-top: 60px;
+    padding: 20px;
+    font-size: 12px;
+    opacity: 0.5;
+}

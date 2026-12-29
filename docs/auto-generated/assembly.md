@@ -63,6 +63,7 @@ is by ``scan_time`` and, within the same second, by ``id``.
 - `live_connections()` - The connections that are live now, newest first
 - `part_details()` - (type name, polarization 1/2) of a part, or None if it does not exist
 - `snap_input_polarization()` - Polarization a SNAP input takes: even ADC ports P1, odd ADC ports P2
+- `check_source()` - Why ``source`` may not start a new connection, or None if it may
 - `check_connection()` - Why ``source -> target`` may not be recorded, or None if it may
 
 ### interactive
@@ -407,6 +408,14 @@ The connections that are live now, newest first. Each is a dict with ``part_numb
 **Signature:** `snap_input_polarization(snap_part: str) -> Optional[int]`
 
 Polarization a SNAP input takes: even ADC ports P1, odd ADC ports P2.
+
+---
+
+### check_source
+
+**Signature:** `check_source(source: str, db_dir: Optional[str]) -> Optional[str]`
+
+Why ``source`` may not start a new connection, or None if it may. The part has to exist, has to have a next part type in the chain, and must not already feed another part. :func:`check_connection` covers the same ground once the second part is known; this is the early answer after the first scan.
 
 ---
 

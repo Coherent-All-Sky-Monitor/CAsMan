@@ -6,7 +6,6 @@ Provides web interface for scanning, connecting, and disconnecting parts.
 
 import logging
 import os
-import re
 import sqlite3
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
@@ -20,7 +19,14 @@ from casman.assembly.connections import (
     record_assembly_disconnection,
     record_assembly_events,
 )
-from casman.assembly.rules import chain_order, check_connection, is_snap_part, snap_input_polarization
+from casman.assembly.rules import (
+    chain_order,
+    check_connection,
+    check_source,
+    is_snap_part,
+    live_connections,
+    snap_input_polarization,
+)
 from casman.assembly.jumper import (
     cable_number_for_position,
     jumper_for_snap_port,
@@ -35,11 +41,7 @@ from casman.database.antenna_positions import (
     get_antenna_at_position,
     get_antenna_position,
 )
-from casman.antenna.grid import (
-    load_core_layout,
-    load_array_layout,
-    parse_grid_code,
-)
+from casman.antenna.grid import parse_grid_code
 from casman.config import get_config
 from casman.parts.types import load_part_types
 
@@ -135,15 +137,6 @@ def snap_polarization_error(part_number: str, polarization, snap_part: str) -> O
         f"(ADC {port}) is a P{input_pol} input. P1 parts use even ADC ports "
         f"(A inputs), P2 parts use odd ADC ports (B inputs)."
     )
-    port = int(match.group(1))
-    input_pol = port % 2 + 1
-    if input_pol != pol:
-        return (
-            f"Polarization mismatch: {part_number} is P{pol} but {snap_part} "
-            f"(ADC {port}) is a P{input_pol} input. P1 parts use even ADC ports "
-            f"(A inputs), P2 parts use odd ADC ports (B inputs)."
-        )
-    return None
 
 
 def plan_backboard_connection(part_number: str, grid_code: str, pol_letter: str) -> Dict:
@@ -304,29 +297,42 @@ def scanner_index():
     # Build prefix mapping (part type -> abbreviation)
     part_prefixes = {name: abbrev for _, (name, abbrev) in PART_TYPES.items()}
 
-    # Identify coax types (contain 'COAX' in name) and terminal type (last in chain)
-    coax_types = [name for name in sorted_types if "COAX" in name.upper()]
+    # The terminal type is the last one in the chain
     terminal_type = sorted_types[-1] if sorted_types else None
 
     return render_template(
         "scanner.html",
         part_types=ALL_PART_TYPES,
-        all_part_types=ALL_PART_TYPES,
         connection_chain=connection_chain,
         part_prefixes=part_prefixes,
-        coax_types=coax_types,
         terminal_type=terminal_type,
     )
 
 
 @scanner_bp.route("/api/validate-part", methods=["POST"])
 def validate_part():
-    """Validate a scanned or entered part number and return existing connections."""
+    """Validate a scanned or entered part number and return existing connections.
+
+    Two optional fields ask for the connection rules to be applied as well,
+    so the page hears about a problem at the scan and not at the end:
+    ``as_source`` (true: the part is about to be connected to a next part)
+    and ``connect_from`` (the part already scanned, which this one would be
+    connected to).
+    """
     data = request.json
     part_number = data.get("part_number", "").strip()
 
     if not part_number:
         return jsonify({"success": False, "error": "Part number is required"})
+
+    connect_from = (data.get("connect_from") or "").strip()
+    problem = None
+    if connect_from:
+        problem = check_connection(connect_from, part_number)
+    elif data.get("as_source"):
+        problem = check_source(part_number)
+    if problem:
+        return jsonify({"success": False, "error": problem})
 
     # Get existing connections for this part
     existing = get_existing_connections(part_number)
@@ -516,11 +522,7 @@ def record_connection():
 
     try:
         part_number = data["part_number"]
-        part_type = data["part_type"]
-        polarization = data["polarization"]
         connected_to = data["connected_to"]
-        connected_to_type = data["connected_to_type"]
-        connected_polarization = data["connected_polarization"]
 
         # Every rule (both parts exist, chain order, polarization, one
         # connection out and one in) is checked here on the server, whatever
@@ -570,44 +572,43 @@ def record_connection():
 
 @scanner_bp.route("/api/record-disconnection", methods=["POST"])
 def record_disconnection():
-    """Record a disconnection between two parts."""
-    data = request.json
+    """Record that two parts are no longer connected.
+
+    Only the two part numbers are taken from the request. The event is
+    written the way the connection itself is recorded (which part feeds
+    which, the types, the polarizations), so it does not depend on the
+    order or the details the page sends.
+    """
+    data = request.json or {}
+    first = (data.get("part_number") or "").strip()
+    second = (data.get("connected_to") or "").strip()
+    if not first or not second:
+        return jsonify({"success": False, "error": "Both part numbers are required"})
 
     try:
-        current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-        success = record_assembly_disconnection(
-            part_number=data["part_number"],
-            part_type=data["part_type"],
-            polarization=data["polarization"],
-            scan_time=current_time,
-            connected_to=data["connected_to"],
-            connected_to_type=data["connected_to_type"],
-            connected_polarization=data["connected_polarization"],
-            connected_scan_time=current_time,
+        link = next(
+            (c for c in live_connections((first,))
+             if {c["part_number"], c["connected_to"]} == {first, second}),
+            None,
         )
+        if link is None:
+            return jsonify({"success": False, "error": f"{first} is not connected to {second}"})
 
+        current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        fields = _link_fields(link)
+        success = record_assembly_disconnection(
+            scan_time=current_time, connected_scan_time=current_time, **fields
+        )
         if success:
-            logger.info(
-                "Disconnection recorded: %s -X-> %s",
-                data["part_number"],
-                data["connected_to"],
-            )
+            logger.info("Disconnection recorded: %s -X-> %s", fields["part_number"], fields["connected_to"])
             return jsonify(
                 {
                     "success": True,
-                    "message": f"Successfully disconnected {data['part_number']} -X-> {data['connected_to']}",
+                    "message": f"Successfully disconnected {fields['part_number']} -X-> {fields['connected_to']}",
                 }
             )
-        else:
-            logger.error(
-                "Failed to record disconnection: %s -X-> %s",
-                data["part_number"],
-                data["connected_to"],
-            )
-            return jsonify(
-                {"success": False, "error": "Failed to record disconnection"}
-            )
+        logger.error("Failed to record disconnection: %s -X-> %s", first, second)
+        return jsonify({"success": False, "error": "Failed to record disconnection"})
 
     except Exception as e:
         logger.error("Error recording disconnection: %s", e)

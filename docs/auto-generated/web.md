@@ -31,7 +31,7 @@ Provides web interface for scanning, connecting, and disconnecting parts.
 - `check_snap_ports()` - Check which SNAP ports are already connected for a given chassis and slot
 - `format_snap_part_route()` - Format SNAP part number from chassis, slot, and port
 - `record_connection()` - Record a new connection between two parts, if the rules allow it
-- `record_disconnection()` - Record a disconnection between two parts
+- `record_disconnection()` - Record that two parts are no longer connected
 - `remove_part()` - Disconnect a part from everything it is connected to, as one unit
 - `replace_part()` - Put a new part in an old part's place, as one unit
 - `backboard_plan()` - Preview connecting a backboard at a grid position (nothing is recorded)
@@ -134,6 +134,7 @@ Flask application factory and configuration.
 **Functions:**
 - `configure_apps()` - Configure which applications to enable
 - `create_app()` - Create and configure the unified Flask application
+- `asset_version()` - No docstring available
 - `inject_version()` - No docstring available
 - `home()` - Home page with links to available interfaces
 
@@ -235,7 +236,7 @@ Render the scanner interface.
 
 **Signature:** `validate_part()`
 
-Validate a scanned or entered part number and return existing connections.
+Validate a scanned or entered part number and return existing connections. Two optional fields ask for the connection rules to be applied as well, so the page hears about a problem at the scan and not at the end: ``as_source`` (true: the part is about to be connected to a next part) and ``connect_from`` (the part already scanned, which this one would be connected to).
 
 ---
 
@@ -285,7 +286,7 @@ Record a new connection between two parts, if the rules allow it.
 
 **Signature:** `record_disconnection()`
 
-Record a disconnection between two parts.
+Record that two parts are no longer connected. Only the two part numbers are taken from the request. The event is written the way the connection itself is recorded (which part feeds which, the types, the polarizations), so it does not depend on the order or the details the page sends.
 
 ---
 
@@ -897,6 +898,14 @@ Configure which applications to enable.
 **Signature:** `create_app(enable_scanner: bool, enable_visualization: bool) -> Flask`
 
 Create and configure the unified Flask application.
+
+---
+
+### asset_version
+
+**Signature:** `asset_version(name: str) -> int`
+
+No docstring available.
 
 ---
 
