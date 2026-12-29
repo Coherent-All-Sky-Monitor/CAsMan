@@ -71,6 +71,9 @@ class KernelIndexArray:
         packet_indices: Optional[np.ndarray] = None,
         full_signal_chains: Optional[np.ndarray] = None,
         coordinates: Optional[np.ndarray] = None,
+        *,
+        rows: Optional[list] = None,
+        info: Optional[dict] = None,
     ):
         """Initialize kernel index array container.
         
@@ -102,6 +105,182 @@ class KernelIndexArray:
         self.full_signal_chains = full_signal_chains
         self.coordinates = coordinates
         self.shape = kernel_indices.shape
+        self._set_chain_arrays(rows or [], info or {})
+
+    # ------------------------------------------------------------------
+    # Per-polarization data. Each grid position has one kernel index and two
+    # analog chains (P1, P2), which reach different SNAP inputs and so carry
+    # different packet indices. These arrays add a polarization axis
+    # (0 = P1, 1 = P2) to the grid arrays above.
+    # ------------------------------------------------------------------
+
+    #: Order of the last axis of ``cable_length_m`` and ``cable_delay_ns``.
+    CABLE_SECTIONS = ("short_coax", "long_coax", "jumper")
+
+    def _set_chain_arrays(self, rows: list, info: dict) -> None:
+        n_rows, n_cols = self.shape
+        self.rows = rows
+        self.as_of = info.get("as_of")
+        self.last_event_time = info.get("last_event_time")
+        self.enu_reference = info.get("enu_reference")
+        self.enu_reference_point = info.get("enu_reference_point")
+
+        self.packet_index = np.full((n_rows, n_cols, 2), -1, dtype=np.int32)
+        self.snap_port = np.full((n_rows, n_cols, 2), None, dtype=object)
+        self.chain = np.full((n_rows, n_cols, 2), None, dtype=object)
+        self.chain_complete = np.zeros((n_rows, n_cols, 2), dtype=bool)
+        self.standard_cabling = np.ones((n_rows, n_cols, 2), dtype=bool)
+        self.cable_length_m = np.full((n_rows, n_cols, 2, 3), np.nan)
+        self.cable_delay_ns = np.full((n_rows, n_cols, 2, 3), np.nan)
+        self.lna_to_backboard_delay_ns = np.full((n_rows, n_cols, 2), np.nan)
+        self.backboard_to_snap_delay_ns = np.full((n_rows, n_cols, 2), np.nan)
+        self.enu = np.full((n_rows, n_cols, 3), np.nan)
+
+        def number(value):
+            return np.nan if value is None else value
+
+        self._by_packet_index = {}
+        self._row_at = {}
+        for r in rows:
+            i, j, k = r["row"], r["col"], r["pol"] - 1
+            self._row_at[(i, j, k)] = r
+            self.chain[i, j, k] = r["chain"]
+            self.snap_port[i, j, k] = r["snap_port"]
+            self.chain_complete[i, j, k] = r["chain_complete"]
+            self.standard_cabling[i, j, k] = r["standard_cabling"]
+            self.cable_length_m[i, j, k] = [number(v) for v in r["cable_length_m"]]
+            self.cable_delay_ns[i, j, k] = [number(v) for v in r["cable_delay_ns"]]
+            self.lna_to_backboard_delay_ns[i, j, k] = number(r["lna_to_backboard_delay_ns"])
+            self.backboard_to_snap_delay_ns[i, j, k] = number(r["backboard_to_snap_delay_ns"])
+            if r["enu"] is not None:
+                self.enu[i, j] = r["enu"]
+            if r["packet_index"] is not None:
+                self.packet_index[i, j, k] = r["packet_index"]
+                self._by_packet_index[r["packet_index"]] = r
+
+    def _chain_info(self, row: int, col: int, pol_index: int) -> Optional[dict]:
+        """One chain's details for the lookup methods, or None if not built."""
+        r = self._row_at.get((int(row), int(col), pol_index))
+        if r is None:
+            return None
+        return {
+            "polarization": f"P{r['pol']}",
+            "packet_index": r["packet_index"],
+            "snap_port": r["snap_port"],
+            "snap_board_info": r["board"],
+            "chain": list(r["chain"]),
+            "chain_complete": r["chain_complete"],
+            "standard_cabling": r["standard_cabling"],
+            "cable_part": r["cable_part"],
+            "cable_type": r["cable_type"],
+            "cable_length_m": r["cable_length_m"],
+            "cable_delay_ns": r["cable_delay_ns"],
+            "lna_to_backboard_delay_ns": r["lna_to_backboard_delay_ns"],
+            "backboard_to_snap_delay_ns": r["backboard_to_snap_delay_ns"],
+        }
+
+    def get_by_packet_index(self, packet_index: int) -> Optional[dict]:
+        """Everything about the analog chain that feeds a packet index.
+
+        Returns None if no scanned chain reaches that input, otherwise a
+        dict with the position (``grid_code``, ``kernel_index``, ``ns``,
+        ``ew``, ``antenna_number``, ``latitude``, ``longitude``, ``height``,
+        ``enu``) and the chain (``polarization``, ``packet_index``,
+        ``snap_port``, ``snap_board_info``, ``chain``, ``chain_complete``,
+        ``standard_cabling``, ``cable_part``, ``cable_type``,
+        ``cable_length_m``, ``cable_delay_ns``,
+        ``lna_to_backboard_delay_ns``, ``backboard_to_snap_delay_ns``).
+        The three cable values are (short coax, long coax, jumper).
+        """
+        r = self._by_packet_index.get(int(packet_index))
+        if r is None:
+            return None
+        result = {
+            "grid_code": r["grid_code"],
+            "kernel_index": r["kernel_index"],
+            "ns": r["row"],
+            "ew": r["col"],
+            "antenna_number": r["antenna"] or "",
+            "latitude": r["latitude"],
+            "longitude": r["longitude"],
+            "height": r["height"],
+            "enu": r["enu"],
+        }
+        result.update(self._chain_info(r["row"], r["col"], r["pol"] - 1))
+        return result
+
+    def to_input_table(self) -> list:
+        """One flat dict per analog chain, in grid order (P1 before P2).
+
+        Every grid position is included, also those with no antenna or no
+        scanned chain (``packet_index`` is then None). The three cables are
+        spread into ``short_coax_*``, ``long_coax_*`` and ``jumper_*``
+        columns, so the table can be written straight to a file.
+        """
+        table = []
+        for r in self.rows:
+            enu = r["enu"] or (None, None, None)
+            port = r["snap_port"] or (None, None, None)
+            board = r["board"] or {}
+            flat = {
+                "packet_index": r["packet_index"],
+                "kernel_index": r["kernel_index"],
+                "grid_code": r["grid_code"],
+                "polarization": f"P{r['pol']}",
+                "antenna": r["antenna"],
+                "latitude": r["latitude"],
+                "longitude": r["longitude"],
+                "height": r["height"],
+                "east_m": enu[0],
+                "north_m": enu[1],
+                "up_m": enu[2],
+                "snap_chassis": port[0],
+                "snap_slot": port[1],
+                "snap_adc": port[2],
+                "feng_id": board.get("feng_id"),
+                "chain_complete": r["chain_complete"],
+                "standard_cabling": r["standard_cabling"],
+                "chain": " > ".join(r["chain"]),
+            }
+            for n, section in enumerate(self.CABLE_SECTIONS):
+                flat[f"{section}"] = r["cable_part"][n]
+                flat[f"{section}_type"] = r["cable_type"][n]
+                flat[f"{section}_length_m"] = r["cable_length_m"][n]
+                flat[f"{section}_delay_ns"] = r["cable_delay_ns"][n]
+            flat["lna_to_backboard_delay_ns"] = r["lna_to_backboard_delay_ns"]
+            flat["backboard_to_snap_delay_ns"] = r["backboard_to_snap_delay_ns"]
+            table.append(flat)
+        return table
+
+    def save(self, path: str) -> str:
+        """Write the per-chain table to a file and return the path.
+
+        ``.json`` writes the table together with what it was built from
+        (``as_of``, time of the last scan included, east/north/up
+        reference); any other extension writes CSV. A program that only
+        needs the mapping can load this file without CAsMan or a database.
+        """
+        import csv
+        import json
+
+        table = self.to_input_table()
+        info = {
+            "as_of": self.as_of,
+            "last_event_time": self.last_event_time,
+            "enu_reference": self.enu_reference,
+            "enu_reference_point": self.enu_reference_point,
+            "cable_sections": list(self.CABLE_SECTIONS),
+        }
+        if str(path).lower().endswith(".json"):
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"info": info, "inputs": table}, f, indent=1)
+        else:
+            with open(path, "w", newline="", encoding="utf-8") as f:
+                f.write("".join(f"# {key}: {value}\n" for key, value in info.items()))
+                writer = csv.DictWriter(f, fieldnames=list(table[0].keys()) if table else [])
+                writer.writeheader()
+                writer.writerows(table)
+        return str(path)
     
     def get_by_kernel_index(self, kernel_idx: int) -> Optional[dict]:
         """Get information for a specific kernel index.
@@ -156,6 +335,9 @@ class KernelIndexArray:
             'latitude': lat,
             'longitude': lon,
             'height': hgt,
+            'enu': None if np.isnan(self.enu[row, col, 0]) else tuple(float(v) for v in self.enu[row, col]),
+            'p1': self._chain_info(row, col, 0),
+            'p2': self._chain_info(row, col, 1),
         }
     
     def get_by_grid_code(self, grid_code: str) -> Optional[dict]:
@@ -211,6 +393,9 @@ class KernelIndexArray:
             'latitude': lat,
             'longitude': lon,
             'height': hgt,
+            'enu': None if np.isnan(self.enu[row, col, 0]) else tuple(float(v) for v in self.enu[row, col]),
+            'p1': self._chain_info(row, col, 0),
+            'p2': self._chain_info(row, col, 1),
         }
     
     def __repr__(self) -> str:
@@ -528,34 +713,66 @@ def kernel_index_to_grid(
 
 
 def get_array_index_map(
-    array_name: str = "core", *, db_dir: Optional[str] = None
+    array_name: str = "core",
+    *,
+    db_dir: Optional[str] = None,
+    as_of=None,
+    reference=None,
 ) -> "KernelIndexArray":
     """Get complete kernel index mapping with antenna and SNAP port information.
-    
-    This function creates 2D arrays mapping kernel indices to grid coordinates,
-    antenna part numbers, and SNAP port assignments. Arrays are sized according
-    to the array configuration: (north_rows + south_rows + 1) × east_columns.
-    
+
+    Arrays are sized according to the array configuration:
+    (north_rows + south_rows + 1) x east_columns, 43 x 6 for the core.
+
     Parameters
     ----------
     array_name : str, optional
         Name of array in config (default: 'core')
     db_dir : str, optional
         Custom database directory for testing
-    
+    as_of : str or datetime, optional
+        Build the map from the connections live at this time
+        ('YYYY-MM-DD' or 'YYYY-MM-DD HH:MM:SS') instead of now. Antenna
+        positions keep no history: positions assigned later are left out,
+        but an antenna that was since replaced is not known.
+    reference : str or (lat, lon, height), optional
+        Origin of the east/north/up coordinates: a grid code or a WGS84
+        point. Defaults to config ``grid.core.enu_reference``, else CC000E01.
+
     Returns
     -------
     KernelIndexArray
-        Object containing 2D numpy arrays:
+        Grid arrays (one value per position; SNAP values are those of P1):
+
         - kernel_indices: int array, -1 for unmapped positions
-        - grid_codes: str array, empty string for invalid positions
+        - grid_codes: str array
         - antenna_numbers: str array, empty string for unassigned positions
-        - snap_ports: object array of tuples (chassis, slot, port), None for unassigned
-        - snap_board_info: object array of dicts with SNAP board configuration
-          (ip_address, mac_address, serial_number, feng_id, packet_index, adc_input)
-        - coordinates: 3D float array of shape (n_rows, n_cols, 3) containing
-          [latitude, longitude, height] for all grid positions
-    
+        - snap_ports: tuples (chassis, slot, port) of the P1 chain, or None
+        - snap_board_info: dicts (ip_address, mac_address, serial_number,
+          feng_id, packet_index, adc_input) of the P1 chain, or None
+        - packet_indices: P1 packet index, -1 if not connected
+        - full_signal_chains: True where the P1 chain reaches a SNAP board
+        - coordinates: (n_rows, n_cols, 3) latitude, longitude, height
+
+        Per-polarization arrays, last axis 0 = P1, 1 = P2. A position has
+        one kernel index and two chains with different packet indices:
+
+        - packet_index: (n_rows, n_cols, 2), -1 if not connected
+        - snap_port: (chassis, slot, adc) tuples or None
+        - chain: the scanned parts, antenna first
+        - chain_complete: True where the chain reaches a SNAP input
+        - standard_cabling: False where the chain is on an input other
+          than the one its position is wired for
+        - cable_length_m, cable_delay_ns: (n_rows, n_cols, 2, 3), the
+          three cable sections in the order (short coax, long coax, jumper)
+        - lna_to_backboard_delay_ns: short coax + long coax
+        - backboard_to_snap_delay_ns: the jumper
+        - enu: (n_rows, n_cols, 3) east, north, up in metres from
+          ``enu_reference`` (NaN where a position has no coordinates)
+
+        Also ``as_of``, ``last_event_time`` (latest scan included),
+        ``get_by_packet_index()``, ``to_input_table()`` and ``save(path)``.
+
     Examples
     --------
     >>> kernel_data = get_array_index_map()
@@ -563,38 +780,31 @@ def get_array_index_map(
     (43, 6)
     >>> kernel_data.kernel_indices[0, 0]  # CN021E01
     0
-    >>> kernel_data.grid_codes[0, 0]
-    'CN021E01'
-    >>> info = kernel_data.get_by_kernel_index(0)
-    >>> info['grid_code']
-    'CN021E01'
-    >>> info['snap_board_info']['ip_address']
-    '192.168.1.1'
-    >>> info['snap_board_info']['packet_index']
-    5
+    >>> kernel_data.packet_index[0, 0]    # its P1 and P2 chains
+    array([0, 1], dtype=int32)
+    >>> kernel_data.cable_delay_ns[0, 0, 0]  # P1: short coax, long coax, jumper
+    array([ 5.054, 73.384,  2.194])
+    >>> kernel_data.get_by_packet_index(1)['polarization']
+    'P2'
     """
     # Sync databases on first call (includes logging via sync_databases)
     from casman.antenna.sync import sync_databases
-    
+
     sync_databases(quiet=True)
-    
+
     # Check if kernel index is enabled for this array (default: True for core)
     default_enabled = array_name == "core"  # Core array enabled by default
     enabled = get_config(f"grid.{array_name}.kernel_index.enabled", default_enabled)
     if not enabled:
         raise ValueError(f"Kernel index mapping not enabled for array '{array_name}'")
-    
-    # Get array dimensions
-    north_rows = get_config(f"grid.{array_name}.north_rows", 21)
-    south_rows = get_config(f"grid.{array_name}.south_rows", 21)
-    east_columns = get_config(f"grid.{array_name}.east_columns", 6)
-    array_id = get_config(f"grid.{array_name}.array_id", "C")
-    
-    # Calculate array shape
-    n_rows = north_rows + south_rows + 1
-    n_cols = east_columns
-    
-    # Initialize arrays
+
+    from casman.antenna.inputs import build_input_table
+
+    rows, info = build_input_table(array_name, db_dir=db_dir, as_of=as_of, reference=reference)
+
+    n_rows = max(r["row"] for r in rows) + 1
+    n_cols = max(r["col"] for r in rows) + 1
+
     kernel_indices = np.full((n_rows, n_cols), -1, dtype=np.int16)
     grid_codes = np.full((n_rows, n_cols), "", dtype=object)
     antenna_numbers = np.full((n_rows, n_cols), "", dtype=object)
@@ -603,122 +813,35 @@ def get_array_index_map(
     packet_indices = np.full((n_rows, n_cols), -1, dtype=np.int16)
     full_signal_chains = np.zeros((n_rows, n_cols), dtype=bool)
     coordinates = np.zeros((n_rows, n_cols, 3), dtype=np.float64)
-    
-    # Populate grid codes and kernel indices
-    for row in range(n_rows):
-        for col in range(n_cols):
-            # Convert array indices to grid position
-            if row < north_rows:
-                direction = 'N'
-                offset = north_rows - row
-            elif row == north_rows:
-                direction = 'C'
-                offset = 0
-            else:
-                direction = 'S'
-                offset = row - north_rows
-            
-            east_col = col + 1
-            
-            try:
-                grid_code = format_grid_code(array_id, direction, offset, east_col)
-                grid_codes[row, col] = grid_code
-                
-                # Calculate kernel index
-                kernel_idx = grid_to_kernel_index(grid_code, array_name)
-                if kernel_idx is not None:
-                    kernel_indices[row, col] = kernel_idx
-            except ValueError:
-                # Invalid grid code
-                pass
-    
-    # Load grid coordinates from database for ALL positions
-    try:
-        import sqlite3
-        from casman.database.connection import get_database_path
-        
-        if db_dir is not None:
-            import os
-            db_path = os.path.join(db_dir, "parts.db")
-        else:
-            db_path = get_database_path("parts.db", None)
-        
-        with sqlite3.connect(db_path) as conn:
-            conn.row_factory = sqlite3.Row
-            cursor = conn.cursor()
-            
-            # Get coordinates for all grid positions from grid_positions table
-            cursor.execute("""
-                SELECT grid_code, latitude, longitude, height
-                FROM grid_positions
-            """)
-            
-            for row_data in cursor.fetchall():
-                grid_code = row_data['grid_code'].upper()
-                matches = np.where(grid_codes == grid_code)
-                if len(matches[0]) > 0:
-                    row, col = matches[0][0], matches[1][0]
-                    coordinates[row, col, 0] = row_data['latitude']
-                    coordinates[row, col, 1] = row_data['longitude']
-                    coordinates[row, col, 2] = row_data['height']
-    except Exception:
-        # Database not available or table doesn't exist, coordinates will be zero
-        pass
-    
-    # Get antenna position assignments from database
-    try:
-        # Import here to avoid circular imports
-        from casman.database.antenna_positions import get_all_antenna_positions
-        from casman.antenna.chain import get_snap_ports_for_antenna
-        
-        positions = get_all_antenna_positions(db_dir=db_dir)
-        
-        for pos in positions:
-            grid_code = pos.get('grid_code', '').upper()
-            antenna_num = pos.get('antenna_number', '')
-            
-            # Find this grid code in our array
-            matches = np.where(grid_codes == grid_code)
-            if len(matches[0]) > 0:
-                row, col = matches[0][0], matches[1][0]
-                antenna_numbers[row, col] = antenna_num
-                
-                # Get SNAP ports for this antenna
-                try:
-                    ports = get_snap_ports_for_antenna(antenna_num, db_dir=db_dir)
-                    if ports['p1']:
-                        # Store P1 port as the primary SNAP port
-                        p1 = ports['p1']
-                        snap_ports[row, col] = (
-                            p1['chassis'],
-                            p1['slot'],
-                            p1['port']
-                        )
-                        
-                        # Store SNAP board info if available
-                        if 'board_info' in p1:
-                            board_info = p1['board_info']
-                            snap_board_info[row, col] = {
-                                'ip_address': board_info.get('ip_address', ''),
-                                'mac_address': board_info.get('mac_address', ''),
-                                'serial_number': board_info.get('serial_number', ''),
-                                'feng_id': board_info.get('feng_id', -1),
-                                'packet_index': board_info.get('packet_index', -1),
-                                'adc_input': p1['port'],
-                            }
-                            # Extract packet index
-                            packet_idx = board_info.get('packet_index', -1)
-                            if packet_idx >= 0:
-                                packet_indices[row, col] = packet_idx
-                                # Check for full signal chain (has antenna and connected to SNAP)
-                                full_signal_chains[row, col] = True
-                except Exception:
-                    # SNAP ports not available for this antenna
-                    pass
-    except Exception:
-        # Database not available or error reading positions
-        pass
-    
+
+    for r in rows:
+        if r["pol"] != 1:
+            continue  # the grid arrays describe the position and its P1 chain
+        i, j = r["row"], r["col"]
+        grid_codes[i, j] = r["grid_code"]
+        if r["kernel_index"] is not None:
+            kernel_indices[i, j] = r["kernel_index"]
+        if r["latitude"] is not None:
+            coordinates[i, j] = (r["latitude"], r["longitude"], r["height"])
+        if r["antenna"]:
+            antenna_numbers[i, j] = r["antenna"]
+        if r["snap_port"] is not None:
+            snap_ports[i, j] = r["snap_port"]
+            board = r["board"]
+            if board:
+                packet = r["packet_index"] if r["packet_index"] is not None else -1
+                snap_board_info[i, j] = {
+                    "ip_address": board.get("ip_address", ""),
+                    "mac_address": board.get("mac_address", ""),
+                    "serial_number": board.get("serial_number", ""),
+                    "feng_id": board.get("feng_id", -1),
+                    "packet_index": packet,
+                    "adc_input": r["snap_port"][2],
+                }
+                if packet >= 0:
+                    packet_indices[i, j] = packet
+                    full_signal_chains[i, j] = True
+
     return KernelIndexArray(
         kernel_indices=kernel_indices,
         grid_codes=grid_codes,
@@ -728,6 +851,8 @@ def get_array_index_map(
         packet_indices=packet_indices,
         full_signal_chains=full_signal_chains,
         coordinates=coordinates,
+        rows=rows,
+        info=info,
     )
 
 

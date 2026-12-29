@@ -371,6 +371,58 @@ Represents a single antenna with all metadata.
 
 ### Kernel Index Functions
 
+### Both polarizations, packet indices and cable delays
+
+A grid position has one kernel index and two analog chains (P1 and P2).
+The chains reach different SNAP inputs, so they carry different packet
+indices. `get_array_index_map()` keeps its original grid arrays (whose SNAP
+values describe the P1 chain) and adds per-polarization arrays, where the
+extra axis is 0 = P1, 1 = P2:
+
+```python
+from casman.antenna import get_array_index_map
+
+m = get_array_index_map()
+m.kernel_indices[0, 0]        # 0             one per position
+m.packet_index[0, 0]          # [0, 1]        P1 and P2 chains
+m.snap_port[0, 0, 1]          # (1, 'A', 1)   chassis, slot, ADC of the P2 chain
+m.chain[0, 0, 1]              # ['ANT00291P2', 'LNA00248P2', ..., 'SNAP1A01']
+m.chain_complete[0, 0]        # [True, True]
+m.standard_cabling[0, 0]      # False where a chain is on an input its position is not wired for
+
+# cables: last axis is (short coax, long coax, jumper)
+m.cable_length_m[0, 0, 0]     # [1.0, 17.6, 0.4572]      metres
+m.cable_delay_ns[0, 0, 0]     # [5.054, 73.384, 2.194]   nanoseconds
+m.lna_to_backboard_delay_ns[0, 0, 0]   # short coax + long coax
+m.backboard_to_snap_delay_ns[0, 0, 0]  # jumper
+
+m.enu[0, 0]                   # east, north, up in metres from m.enu_reference
+m.get_by_packet_index(1)      # antenna, polarization, position, chain, cables for that input
+m.get_by_grid_code('CN021E01')['p2']   # the same per-chain details, by position
+
+m.to_input_table()            # one flat dict per chain (516 for the core array)
+m.save('inputs.csv')          # or .json; loadable without CAsMan or a database
+```
+
+Options:
+
+- `get_array_index_map(as_of='2026-12-01')` builds the map from the
+  connections live at that time. `m.as_of` and `m.last_event_time` record
+  what a result was built from. Antenna positions keep no history, so an
+  antenna that was replaced since is not known.
+- `get_array_index_map(reference='CN021E01')` (a grid code) or
+  `reference=(lat, lon, height)` sets the east/north/up origin. The default
+  is `grid.core.enu_reference` in `config.yaml`, else `CC000E01`.
+
+Delays are length / (speed of light x velocity factor). Cable types and
+velocity factors are set under `cables:` in `config.yaml` (defaults: short
+coax LMR100 0.66, long coax LMR195 0.80, jumper RD316 0.695), including a
+list of individual cables made of something else.
+
+`get_snap_port_mapping(chassis, slot, port)` goes the other way for one
+input: board, packet index, and the antenna, polarization and grid position
+of the chain plugged into it.
+
 ### Cable lengths
 
 The three cables of an analog chain have lengths fixed by the grid position,

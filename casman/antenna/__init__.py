@@ -21,6 +21,7 @@ from .grid import (
 from .chain import (
     get_snap_port_for_chain,
     get_snap_ports_for_antenna,
+    get_snap_port_mapping,
     format_snap_port,
 )
 from .array import (
@@ -79,6 +80,7 @@ __all__ = [
     "get_snap_port_for_chain",
     "get_snap_ports_for_antenna",
     "format_snap_port",
+    "get_snap_port_mapping",
     "AntennaPosition",
     "AntennaArray",
     "sync_database",

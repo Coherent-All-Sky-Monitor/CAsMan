@@ -90,6 +90,22 @@ web_app:
   # Set enable_scanner=false if you only want the visualization interface
   # Set enable_visualization=false if you only want the scanner interface
 
+# Cables of the analog chain. Used by casman.antenna to turn cable lengths
+# into delays: delay = length / (speed of light x velocity factor).
+# Leave this section out to use these same values as defaults.
+cables:
+  types:                  # which cable each section of a chain is made of
+    short_coax: LMR100    # LNA end, CXS parts
+    long_coax: LMR195     # to the backboard, CXL parts
+    jumper: RD316         # backboard to SNAP input
+  velocity_factor:        # fraction of the speed of light (manufacturer nominal)
+    LMR100: 0.66
+    LMR195: 0.80
+    RD316: 0.695
+  # Individual cables made of something else, by part number:
+  # exceptions:
+  #   CXS00105P1: LMR195
+
 # Antenna grid / array layout configuration
 grid:
   core:
@@ -98,6 +114,9 @@ grid:
     south_rows: 21          # Number of rows south of center (S001..S021)
     east_columns: 6         # Number of east columns (E01..E06)
     allow_expansion: true   # Future expansion: larger offsets (N/C/S000-999) and east columns (E01-99)
+    # Origin for east/north/up coordinates in casman.antenna: a grid code,
+    # or pass reference=... to get_array_index_map() for a different one.
+    enu_reference: "CC000E01"
     
     # Kernel index mapping for correlator processing
     # Maps grid positions to kernel indices (0-255) for 256-antenna correlator

@@ -312,136 +312,20 @@ def get_snap_port_mapping(
         'grid_code': None,
     }
 
-    # Find if any antenna is connected to this SNAP port
-    snap_part = f"SNAP{chassis}{slot}{port:02d}"
-    
-    if db_dir is not None:
-        import os
-        db_path = os.path.join(db_dir, "assembled_casm.db")
-    else:
-        db_path = get_database_path("assembled_casm.db", None)
+    # Find the chain that reaches this SNAP input. The chain runs
+    # antenna -> LNA -> short coax -> long coax -> backboard -> SNAP, so it
+    # is found by tracing every antenna's chain once, not by walking back
+    # from the SNAP input.
+    from casman.antenna.inputs import build_input_table
 
-    with sqlite3.connect(db_path) as conn:
-        conn.row_factory = sqlite3.Row
-        cursor = conn.cursor()
-
-        # Find latest connection to this SNAP port
-        cursor.execute(
-            """
-            WITH latest_connection AS (
-                SELECT 
-                    CASE 
-                        WHEN part_number < connected_to THEN part_number
-                        ELSE connected_to
-                    END as part_a,
-                    CASE 
-                        WHEN part_number < connected_to THEN connected_to
-                        ELSE part_number
-                    END as part_b,
-                    MAX(scan_time) as latest_time
-                FROM assembly
-                WHERE (part_number = ? OR connected_to = ?)
-                    AND part_number IS NOT NULL 
-                    AND connected_to IS NOT NULL
-                GROUP BY part_a, part_b
-            )
-            SELECT a.part_number, a.part_type
-            FROM assembly a
-            INNER JOIN latest_connection lc
-            ON (
-                (a.part_number = lc.part_a AND a.connected_to = lc.part_b) OR
-                (a.part_number = lc.part_b AND a.connected_to = lc.part_a)
-            )
-            AND a.scan_time = lc.latest_time
-            WHERE a.connected_to = ? 
-                AND a.connection_status = 'connected'
-                AND a.part_type = 'COAXLONG'
-            LIMIT 1
-            """,
-            (snap_part, snap_part, snap_part),
-        )
-
-        coax_row = cursor.fetchone()
-        if coax_row:
-            # Trace back through the chain to find the antenna
-            coax_part = coax_row['part_number']
-            
-            # Get what connects to this coax (should be BACBOARD)
-            cursor.execute(
-                """
-                WITH latest_connection AS (
-                    SELECT 
-                        CASE 
-                            WHEN part_number < connected_to THEN part_number
-                            ELSE connected_to
-                        END as part_a,
-                        CASE 
-                            WHEN part_number < connected_to THEN connected_to
-                            ELSE part_number
-                        END as part_b,
-                        MAX(scan_time) as latest_time
-                    FROM assembly
-                    WHERE (part_number = ? OR connected_to = ?)
-                        AND part_number IS NOT NULL 
-                        AND connected_to IS NOT NULL
-                    GROUP BY part_a, part_b
-                )
-                SELECT a.part_number, a.part_type
-                FROM assembly a
-                INNER JOIN latest_connection lc
-                ON (
-                    (a.part_number = lc.part_a AND a.connected_to = lc.part_b) OR
-                    (a.part_number = lc.part_b AND a.connected_to = lc.part_a)
-                )
-                AND a.scan_time = lc.latest_time
-                WHERE a.connected_to = ? 
-                    AND a.connection_status = 'connected'
-                    AND a.part_type = 'BACBOARD'
-                LIMIT 1
-                """,
-                (coax_part, coax_part, coax_part),
-            )
-            
-            bac_row = cursor.fetchone()
-            if bac_row:
-                # Continue chain to find antenna
-                bac_part = bac_row['part_number']
-                
-                # Walk back through COAXSHORT, LNA to ANTENNA
-                cursor.execute(
-                    """
-                    WITH RECURSIVE chain(part, depth) AS (
-                        SELECT ?, 0
-                        UNION ALL
-                        SELECT a.part_number, chain.depth + 1
-                        FROM assembly a
-                        INNER JOIN chain ON a.connected_to = chain.part
-                        WHERE a.connection_status = 'connected'
-                            AND chain.depth < 5
-                    )
-                    SELECT part FROM chain 
-                    WHERE part LIKE 'ANT%'
-                    LIMIT 1
-                    """,
-                    (bac_part,),
-                )
-                
-                antenna_row = cursor.fetchone()
-                if antenna_row:
-                    antenna_part = antenna_row['part']
-                    # Extract antenna number and polarization
-                    if antenna_part.endswith('P1'):
-                        mapping['antenna'] = antenna_part[:-2]
-                        mapping['polarization'] = 'P1'
-                    elif antenna_part.endswith('P2'):
-                        mapping['antenna'] = antenna_part[:-2]
-                        mapping['polarization'] = 'P2'
-                    
-                    # Get grid position if antenna has one
-                    if mapping['antenna']:
-                        position = get_antenna_position(mapping['antenna'], db_dir=db_dir)
-                        if position:
-                            mapping['grid_code'] = position['grid_code']
+    rows, _ = build_input_table(db_dir=db_dir)
+    target = (int(chassis), str(slot).upper(), int(port))
+    for row in rows:
+        if row["snap_port"] == target:
+            mapping['antenna'] = row["antenna"]
+            mapping['polarization'] = f"P{row['pol']}"
+            mapping['grid_code'] = row["grid_code"]
+            break
 
     return mapping
 
