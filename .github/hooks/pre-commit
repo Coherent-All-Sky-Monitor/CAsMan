@@ -1,35 +1,51 @@
 #!/bin/bash
-# Pre-commit hook to update documentation
+# Pre-commit hook: keep the docs in step with the code.
+#   - docs/main.md is a copy of the root README.md
+#   - docs/auto-generated/ is rebuilt from the code whenever Python source changes
 # Install: cp .github/hooks/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
+#
+# The hook never blocks a commit. If the rebuild fails it says so plainly.
 
-echo "🔍 Checking for changes requiring documentation updates..."
+ROOT="$(git rev-parse --show-toplevel)" || exit 0
+cd "$ROOT" || exit 0
 
-# Always sync root README into docs before any generation
-echo "📄 Syncing docs/main.md from root README.md..."
+echo "Checking for changes requiring documentation updates..."
+
+# Always sync root README into docs
+echo "Syncing docs/main.md from root README.md..."
 mkdir -p docs
 cp README.md docs/main.md
 git add docs/main.md
 
-# Check if any Python files in casman/ have changed
-if git diff --cached --name-only | grep -E "(casman/.*\.py|docs/generate_docs\.py)" > /dev/null; then
-    echo "📚 Python source files changed, updating documentation..."
-    
-    # Generate new documentation
-    cd docs && python generate_docs.py && cd ..
-    
-    # Stage any updated documentation files
-    git add docs/
-    git add README.md
-    
-    # Check if documentation was actually updated
-    if git diff --cached --name-only | grep -E "(docs/.*\.md|README\.md)" > /dev/null; then
-        echo "✅ Documentation updated and staged for commit"
-    else
-        echo "ℹ️  No documentation changes needed"
-    fi
-else
-    echo "ℹ️  No Python source changes detected, skipping documentation update"
+# Only rebuild the reference pages when Python source is part of this commit
+if ! git diff --cached --name-only | grep -E "(casman/.*\.py|docs/generate_docs\.py)" > /dev/null; then
+    echo "No Python source changes in this commit, reference pages left as they are"
+    exit 0
 fi
 
-# Continue with the commit
+# Use the project's own Python if there is one; otherwise whatever is installed.
+if [ -x "$ROOT/.venv/bin/python" ]; then
+    PYTHON="$ROOT/.venv/bin/python"
+elif command -v python3 > /dev/null 2>&1; then
+    PYTHON="python3"
+elif command -v python > /dev/null 2>&1; then
+    PYTHON="python"
+else
+    echo "WARNING: no Python found, docs/auto-generated was NOT rebuilt"
+    exit 0
+fi
+
+echo "Python source changed, rebuilding docs/auto-generated..."
+if (cd docs && "$PYTHON" generate_docs.py > /dev/null 2> /tmp/casman-docs-hook.log); then
+    git add docs/auto-generated
+    if git diff --cached --name-only | grep -E "^docs/auto-generated/" > /dev/null; then
+        echo "Reference pages rebuilt and added to this commit"
+    else
+        echo "Reference pages rebuilt, no changes"
+    fi
+else
+    echo "WARNING: docs/generate_docs.py failed, docs/auto-generated was NOT rebuilt"
+    echo "         details: /tmp/casman-docs-hook.log"
+fi
+
 exit 0

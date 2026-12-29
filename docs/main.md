@@ -462,7 +462,7 @@ python version_manager.py --set 1.2.3
 python version_manager.py --increment minor --commit --tag
 ```
 
-Setting a version also rebuilds the reference pages in `docs/auto-generated/` from the code, so they always describe the release.
+The reference pages in `docs/auto-generated/` are rebuilt from the code by the pre-commit hook on every commit that changes Python source. Install it once per clone: `cp .github/hooks/pre-commit .git/hooks/pre-commit`.
 
 **Files Updated:**
 - `pyproject.toml` - Project version

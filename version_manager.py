@@ -132,31 +132,6 @@ class VersionManager:
 
         return updated_files
 
-    def regenerate_docs(self) -> List[Path]:
-        """Rebuild docs/auto-generated from the code; return the pages that changed.
-
-        A failure here is reported but does not stop the version update.
-        """
-        generator = self.project_root / "docs" / "generate_docs.py"
-        pages = self.project_root / "docs" / "auto-generated"
-        if not generator.exists():
-            print("[WARNING]  docs/generate_docs.py not found, reference pages not rebuilt")
-            return []
-        before = {p: p.read_bytes() for p in pages.glob("*.md")} if pages.exists() else {}
-        print("\n[DOCS] Rebuilding docs/auto-generated...")
-        try:
-            subprocess.run(
-                [sys.executable, str(generator)], cwd=str(generator.parent),
-                check=True, capture_output=True, text=True,
-            )
-        except (subprocess.CalledProcessError, OSError) as e:
-            detail = getattr(e, "stderr", "") or str(e)
-            print(f"[WARNING]  Could not rebuild the reference pages: {detail.strip()[-300:]}")
-            return []
-        changed = [p for p in sorted(pages.glob("*.md")) if before.get(p) != p.read_bytes()]
-        print(f"[OK] Reference pages rebuilt ({len(changed)} changed)")
-        return changed
-
     def show_current_versions(self) -> None:
         """Show current versions in all files."""
         print("📋 Current versions in files:")
@@ -403,10 +378,6 @@ Examples:
         sys.exit(1)
 
     print(f"\n[OK] Successfully updated {len(updated_files)} files")
-
-    # The reference pages in docs/auto-generated are built from the code.
-    # Rebuild them with every version, so they always describe the release.
-    updated_files += vm.regenerate_docs()
 
     # Git operations
     if commit:
